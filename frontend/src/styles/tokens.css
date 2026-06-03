@@ -1,0 +1,176 @@
+/*
+ * OmniTerm — design tokens (the single styling contract).
+ * Source of truth: docs/UI-PLAN.md §3. Components reference token names ONLY,
+ * never raw hex/fonts/spacing. Dark-first :root + [data-theme="light"] override.
+ *
+ * Aesthetic: refined industrial, dark-first, layered depth (base → panel → card
+ * → overlay), one electric accent (default precise cyan/teal). WCAG AA in both
+ * themes. Glass tokens are for floating/overlay surfaces only.
+ */
+
+@import './fonts.css';
+
+:root {
+  /* ---- Surfaces — layered depth (dark, default) ---- */
+  --surface-base: #0d1014; /* app background, deepest, slightly desaturated */
+  --surface-panel: #161a20; /* sidebar / frosted panel base */
+  --surface-card: #1c222a; /* cards, list rows */
+  --surface-overlay: #20262f; /* modals, popovers, palette (solid) */
+  --surface-terminal: #0a0d11; /* solid, max-legibility */
+
+  /* ---- Text ---- */
+  --text-primary: #e8edf2; /* AA on all dark surfaces */
+  --text-secondary: #aab4c0;
+  --text-muted: #76828f;
+  --text-inverse: #0d1014;
+
+  /* ---- Lines & elevation ---- */
+  --border-subtle: #262d36;
+  --border-strong: #3a434f;
+  --focus-ring: #36cfd1; /* high-contrast ring, accent-tinted */
+  --shadow-1: 0 1px 2px 0 rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 4px 12px -2px rgba(0, 0, 0, 0.55), 0 2px 4px -2px rgba(0, 0, 0, 0.4);
+  --shadow-overlay: 0 18px 48px -12px rgba(0, 0, 0, 0.7), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
+
+  /* ---- Accent (user-configurable; derived shades set at runtime via lib/accent.ts) ---- */
+  --accent: #19b6b9; /* precise cyan/teal */
+  --accent-hover: #2fcccf;
+  --accent-muted: rgba(25, 182, 185, 0.16);
+  --on-accent: #04211f; /* text/icon on accent fill */
+
+  /* ---- Semantic status (meaning, never decoration) ---- */
+  --success: #38b36b;
+  --warning: #d99a2b;
+  --danger: #e3534f;
+  --info: #3c93e0;
+
+  /* ---- Connection status ---- */
+  --status-connected: #38b36b;
+  --status-connecting: #d99a2b;
+  --status-down: #76828f;
+
+  /* ---- Glass (floating/overlay surfaces only) ---- */
+  --glass-blur: 16px;
+  --glass-bg: rgba(20, 25, 32, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.08);
+
+  /* ---- Type ---- */
+  --font-ui: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', 'Menlo', monospace;
+
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px; /* dense pro tool default */
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 22px;
+  --font-size-2xl: 28px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --line-height-tight: 1.2; /* data / dense rows */
+  --line-height-snug: 1.4;
+  --line-height-prose: 1.6; /* longer-form copy */
+
+  /* ---- Spacing scale (use only these) ---- */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* ---- Radii ---- */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* ---- Motion ---- */
+  --duration-fast: 80ms;
+  --duration-base: 120ms;
+  --duration-slow: 200ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---------------------------------------------------------------------------
+ * Light theme override — first-class, must also meet WCAG AA.
+ * ------------------------------------------------------------------------- */
+[data-theme='light'] {
+  --surface-base: #eef1f4;
+  --surface-panel: #f7f9fb;
+  --surface-card: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-terminal: #f4f6f8;
+
+  --text-primary: #161b22;
+  --text-secondary: #424c57;
+  --text-muted: #66707b;
+  --text-inverse: #f7f9fb;
+
+  --border-subtle: #dce1e7;
+  --border-strong: #c0c8d1;
+  --focus-ring: #0a8c8f;
+  --shadow-1: 0 1px 2px 0 rgba(16, 24, 40, 0.06);
+  --shadow-2: 0 4px 12px -2px rgba(16, 24, 40, 0.12), 0 2px 4px -2px rgba(16, 24, 40, 0.08);
+  --shadow-overlay: 0 18px 48px -12px rgba(16, 24, 40, 0.22), 0 6px 16px -8px rgba(16, 24, 40, 0.14);
+
+  --accent: #0a8c8f;
+  --accent-hover: #097274;
+  --accent-muted: rgba(10, 140, 143, 0.14);
+  --on-accent: #ffffff;
+
+  --success: #1f8f4e;
+  --warning: #b3760f;
+  --danger: #c43a36;
+  --info: #1f6fc4;
+
+  --status-connected: #1f8f4e;
+  --status-connecting: #b3760f;
+  --status-down: #66707b;
+
+  --glass-bg: rgba(247, 249, 251, 0.72);
+  --glass-border: rgba(16, 24, 40, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * COMPATIBILITY SHIM — alias OLD token names to the new ones so existing
+ * screens (VaultUnlock, AddConnectionModal, SettingsModal, NetworkTools, App.css)
+ * keep working until they are migrated. Remove once all screens use new tokens.
+ * Applies to both themes via the var() indirection.
+ * ------------------------------------------------------------------------- */
+:root,
+[data-theme='light'] {
+  --bg-app: var(--surface-base);
+  --bg-panel: var(--surface-panel);
+  --bg-panel-hover: var(--surface-card);
+  --bg-input: var(--surface-base);
+
+  --text-main: var(--text-primary);
+  /* --text-muted already exists with the same name; keep as alias of itself */
+
+  --border-color: var(--border-subtle);
+
+  --accent-color: var(--accent);
+  /* --accent-hover already exists with the same name */
+
+  --shadow-sm: var(--shadow-1);
+  --shadow-md: var(--shadow-2);
+  --shadow-float: var(--shadow-overlay);
+
+  --font-family: var(--font-ui);
+}
