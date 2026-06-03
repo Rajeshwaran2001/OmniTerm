@@ -3,9 +3,13 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -13,10 +17,15 @@ import (
 	"github.com/pkg/sftp"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+const unknownHostErrPrefix = "UNKNOWN_HOST:"
 
 type SshSessionBundle struct {
 	client       *ssh.Client
+	jumpClient   *ssh.Client // non-nil when connected via jump host
 	session      *ssh.Session
 	sftpClient   *sftp.Client
 	statSession  *ssh.Session
@@ -27,12 +36,14 @@ type SshSessionBundle struct {
 
 type SshManager struct {
 	ctx      context.Context
+	db       *Database // for key lookup during auth
 	sessions map[string]*SshSessionBundle
 	mu       sync.Mutex
 }
 
-func NewSshManager() *SshManager {
+func NewSshManager(db *Database) *SshManager {
 	return &SshManager{
+		db:       db,
 		sessions: make(map[string]*SshSessionBundle),
 	}
 }
@@ -41,82 +52,261 @@ func (s *SshManager) startup(ctx context.Context) {
 	s.ctx = ctx
 }
 
-func (s *SshManager) Connect(host string, port int, username string, password string) (string, error) {
+// ---------------------------------------------------------------------------
+// Known-hosts helpers
+// ---------------------------------------------------------------------------
 
-	config := &ssh.ClientConfig{
-		User: username,
-		Auth: []ssh.AuthMethod{
-			ssh.Password(password),
-		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout:         10 * time.Second,
+func knownHostsPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".omniterm_known_hosts")
+}
+
+func buildHostKeyCallback(khPath string) (ssh.HostKeyCallback, error) {
+	f, err := os.OpenFile(khPath, os.O_CREATE|os.O_RDONLY, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open known-hosts file: %w", err)
+	}
+	f.Close()
+
+	kh, err := knownhosts.New(khPath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot parse known-hosts file: %w", err)
+	}
+
+	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		if err := kh(hostname, remote, key); err == nil {
+			return nil
+		} else {
+			var kerr *knownhosts.KeyError
+			if errors.As(err, &kerr) {
+				if len(kerr.Want) > 0 {
+					return fmt.Errorf("HOST_KEY_MISMATCH: stored key for %s is %s but server sent %s — connection refused",
+						hostname,
+						ssh.FingerprintSHA256(kerr.Want[0].Key),
+						ssh.FingerprintSHA256(key),
+					)
+				}
+				return fmt.Errorf("%s%s|%s|%s|%s",
+					unknownHostErrPrefix,
+					hostname,
+					key.Type(),
+					base64.StdEncoding.EncodeToString(key.Marshal()),
+					ssh.FingerprintSHA256(key),
+				)
+			}
+			return err
+		}
+	}, nil
+}
+
+// AddKnownHost appends a host key to ~/.omniterm_known_hosts.
+func (s *SshManager) AddKnownHost(host string, port int, keyType string, keyBase64 string) error {
+	keyBytes, err := base64.StdEncoding.DecodeString(keyBase64)
+	if err != nil {
+		return fmt.Errorf("invalid key encoding: %w", err)
+	}
+	key, err := ssh.ParsePublicKey(keyBytes)
+	if err != nil {
+		return fmt.Errorf("invalid public key: %w", err)
+	}
+	addr := host
+	if port != 22 {
+		addr = fmt.Sprintf("[%s]:%d", host, port)
+	}
+	line := knownhosts.Line([]string{addr}, key)
+	fh, err := os.OpenFile(knownHostsPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("cannot open known-hosts file: %w", err)
+	}
+	defer fh.Close()
+	_, err = fmt.Fprintln(fh, line)
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// Auth methods
+// ---------------------------------------------------------------------------
+
+func (s *SshManager) buildAuthMethods(authType, credential string) ([]ssh.AuthMethod, error) {
+	switch authType {
+	case "key":
+		signer, err := s.db.getKeyForAuth(credential)
+		if err != nil {
+			return nil, fmt.Errorf("key %q not found: %w", credential, err)
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	case "agent":
+		agentClient, err := connectToAgent()
+		if err != nil {
+			return nil, fmt.Errorf("cannot connect to SSH agent: %w", err)
+		}
+		return []ssh.AuthMethod{ssh.PublicKeysCallback(agentClient.Signers)}, nil
+	default: // "password"
+		return []ssh.AuthMethod{ssh.Password(credential)}, nil
+	}
+}
+
+func connectToAgent() (agent.ExtendedAgent, error) {
+	sock := os.Getenv("SSH_AUTH_SOCK")
+	if sock == "" {
+		return nil, errors.New("SSH_AUTH_SOCK is not set")
+	}
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		return nil, err
+	}
+	return agent.NewClient(conn), nil
+}
+
+// ---------------------------------------------------------------------------
+// Connect (legacy – password only, kept for backward compat with quick-connect)
+// ---------------------------------------------------------------------------
+
+func (s *SshManager) Connect(host string, port int, username string, password string) (string, error) {
+	return s.ConnectWithAuth(host, port, username, "password", password, "")
+}
+
+// ConnectWithAuth connects using the specified auth type:
+//   - authType "password": credential is the password
+//   - authType "key":      credential is the KeyRecord ID stored in the vault
+//   - authType "agent":    credential is ignored; the OS SSH agent is used
+//
+// jumpHost is "host:port" (or "host" for port 22) to ProxyJump through. Empty = direct.
+func (s *SshManager) ConnectWithAuth(host string, port int, username string, authType string, credential string, jumpHost string) (string, error) {
+	hostKeyCallback, err := buildHostKeyCallback(knownHostsPath())
+	if err != nil {
+		return "", fmt.Errorf("host-key setup failed: %w", err)
+	}
+
+	authMethods, err := s.buildAuthMethods(authType, credential)
+	if err != nil {
+		return "", err
 	}
 
 	host = strings.TrimSpace(host)
 	addr := fmt.Sprintf("%s:%d", host, port)
-	
+
+	config := &ssh.ClientConfig{
+		User:            username,
+		Auth:            authMethods,
+		HostKeyCallback: hostKeyCallback,
+		Timeout:         10 * time.Second,
+	}
+
+	var client *ssh.Client
+	var jumpClient *ssh.Client
+
+	if jumpHost != "" {
+		jumpClient, client, err = s.dialViaJump(jumpHost, username, authMethods, addr, config)
+	} else {
+		client, err = s.dialDirect(addr, config)
+	}
+	if err != nil {
+		return "", err
+	}
+
+	return s.openSession(client, jumpClient)
+}
+
+func (s *SshManager) dialDirect(addr string, config *ssh.ClientConfig) (*ssh.Client, error) {
 	dialCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	
 	var d net.Dialer
 	conn, err := d.DialContext(dialCtx, "tcp", addr)
 	if err != nil {
-		return "", fmt.Errorf("network dial error to %s: %v", addr, err)
+		return nil, fmt.Errorf("network dial error: %w", err)
 	}
-
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, config)
 	if err != nil {
 		conn.Close()
-		return "", fmt.Errorf("ssh handshake failed: %v", err)
+		return nil, err
 	}
-	client := ssh.NewClient(c, chans, reqs)
-	
+	return ssh.NewClient(c, chans, reqs), nil
+}
+
+func (s *SshManager) dialViaJump(jumpAddr, username string, authMethods []ssh.AuthMethod, targetAddr string, targetConfig *ssh.ClientConfig) (jumpClient, targetClient *ssh.Client, err error) {
+	jumpHostKeyCallback, err := buildHostKeyCallback(knownHostsPath())
+	if err != nil {
+		return nil, nil, err
+	}
+	jumpConfig := &ssh.ClientConfig{
+		User:            username,
+		Auth:            authMethods,
+		HostKeyCallback: jumpHostKeyCallback,
+		Timeout:         10 * time.Second,
+	}
+	if !strings.Contains(jumpAddr, ":") {
+		jumpAddr = jumpAddr + ":22"
+	}
+	jumpClient, err = ssh.Dial("tcp", jumpAddr, jumpConfig)
+	if err != nil {
+		return nil, nil, fmt.Errorf("jump host %q connection failed: %w", jumpAddr, err)
+	}
+
+	conn, err := jumpClient.Dial("tcp", targetAddr)
+	if err != nil {
+		jumpClient.Close()
+		return nil, nil, fmt.Errorf("dial target through jump host: %w", err)
+	}
+	c, chans, reqs, err := ssh.NewClientConn(conn, targetAddr, targetConfig)
+	if err != nil {
+		conn.Close()
+		jumpClient.Close()
+		return nil, nil, fmt.Errorf("SSH handshake via jump host: %w", err)
+	}
+	return jumpClient, ssh.NewClient(c, chans, reqs), nil
+}
+
+func (s *SshManager) openSession(client *ssh.Client, jumpClient *ssh.Client) (string, error) {
 	session, err := client.NewSession()
 	if err != nil {
 		client.Close()
-		return "", fmt.Errorf("failed to create session: %v", err)
+		if jumpClient != nil {
+			jumpClient.Close()
+		}
+		return "", fmt.Errorf("failed to create session: %w", err)
 	}
 
-	// Request pseudo terminal
 	modes := ssh.TerminalModes{
 		ssh.ECHO:          1,
 		ssh.TTY_OP_ISPEED: 14400,
 		ssh.TTY_OP_OSPEED: 14400,
 	}
-	
 	if err := session.RequestPty("xterm-256color", 24, 80, modes); err != nil {
 		session.Close()
 		client.Close()
-		return "", fmt.Errorf("request for pseudo terminal failed: %v", err)
+		if jumpClient != nil {
+			jumpClient.Close()
+		}
+		return "", fmt.Errorf("request for pseudo terminal failed: %w", err)
 	}
 
 	stdin, err := session.StdinPipe()
 	if err != nil {
 		session.Close()
 		client.Close()
+		if jumpClient != nil {
+			jumpClient.Close()
+		}
 		return "", err
 	}
-
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		session.Close()
 		client.Close()
+		if jumpClient != nil {
+			jumpClient.Close()
+		}
 		return "", err
 	}
-
-	// We multiplex stderr and stdout into stdout
 	session.Stderr = session.Stdout
 
-	sftpClient, err := sftp.NewClient(client)
-	if err != nil {
-		sftpClient = nil
-		// Proceed without SFTP
-	}
+	sftpClient, _ := sftp.NewClient(client) // best-effort; nil if not supported
 
 	connID := time.Now().Format("20060102150405")
-
 	sb := &SshSessionBundle{
 		client:       client,
+		jumpClient:   jumpClient,
 		session:      session,
 		sftpClient:   sftpClient,
 		stdin:        stdin,
@@ -130,7 +320,7 @@ func (s *SshManager) Connect(host string, port int, username string, password st
 
 	if err := session.Shell(); err != nil {
 		s.Disconnect(connID)
-		return "", fmt.Errorf("failed to start shell: %v", err)
+		return "", fmt.Errorf("failed to start shell: %w", err)
 	}
 
 	go s.readPump(connID, sb)
@@ -139,20 +329,18 @@ func (s *SshManager) Connect(host string, port int, username string, password st
 	return connID, nil
 }
 
+// ---------------------------------------------------------------------------
+// Session control
+// ---------------------------------------------------------------------------
+
 func (s *SshManager) ResizePty(connID string, rows int, cols int) error {
 	s.mu.Lock()
 	sb, exists := s.sessions[connID]
 	s.mu.Unlock()
-
 	if !exists || sb.session == nil {
 		return fmt.Errorf("not connected")
 	}
-
-	err := sb.session.WindowChange(rows, cols)
-	if err != nil {
-		return err
-	}
-	return nil
+	return sb.session.WindowChange(rows, cols)
 }
 
 func (s *SshManager) Disconnect(connID string) {
@@ -162,26 +350,23 @@ func (s *SshManager) Disconnect(connID string) {
 		delete(s.sessions, connID)
 	}
 	s.mu.Unlock()
-
 	if !exists {
 		return
 	}
-	
 	if sb.statSession != nil {
 		sb.statSession.Close()
-		sb.statSession = nil
 	}
 	if sb.sftpClient != nil {
 		sb.sftpClient.Close()
-		sb.sftpClient = nil
 	}
 	if sb.session != nil {
 		sb.session.Close()
-		sb.session = nil
 	}
 	if sb.client != nil {
 		sb.client.Close()
-		sb.client = nil
+	}
+	if sb.jumpClient != nil {
+		sb.jumpClient.Close()
 	}
 }
 
@@ -189,12 +374,210 @@ func (s *SshManager) WriteInput(connID string, data string) {
 	s.mu.Lock()
 	sb, exists := s.sessions[connID]
 	s.mu.Unlock()
-	
 	if !exists || sb.stdin == nil {
 		return
 	}
-	sb.stdin.Write([]byte(data))
+	sb.stdin.Write([]byte(data)) //nolint:errcheck
 }
+
+// ---------------------------------------------------------------------------
+// SFTP operations
+// ---------------------------------------------------------------------------
+
+// ListDirectory returns the contents of a remote directory.
+func (s *SshManager) ListDirectory(connID string, path string) ([]FileInfo, error) {
+	sb, err := s.sftpBundle(connID)
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		path = "."
+	}
+	files, err := sb.sftpClient.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]FileInfo, 0, len(files))
+	for _, f := range files {
+		result = append(result, FileInfo{
+			Name:    f.Name(),
+			Size:    f.Size(),
+			IsDir:   f.IsDir(),
+			Mode:    f.Mode().String(),
+			ModTime: f.ModTime().Format(time.RFC3339),
+		})
+	}
+	return result, nil
+}
+
+// UploadFileDialog opens a file-picker dialog, then streams the chosen file to
+// the SFTP server. Progress events are emitted as "sftp:transfer:progress".
+func (s *SshManager) UploadFileDialog(connID string, remotePath string) error {
+	localPath, err := runtime.OpenFileDialog(s.ctx, runtime.OpenDialogOptions{
+		Title: "Select file to upload",
+	})
+	if err != nil || localPath == "" {
+		return nil // cancelled
+	}
+	return s.uploadFile(connID, localPath, remotePath)
+}
+
+func (s *SshManager) uploadFile(connID, localPath, remotePath string) error {
+	sb, err := s.sftpBundle(connID)
+	if err != nil {
+		return err
+	}
+	localFile, err := os.Open(localPath)
+	if err != nil {
+		return err
+	}
+	defer localFile.Close()
+
+	stat, _ := localFile.Stat()
+	total := stat.Size()
+	id := fmt.Sprintf("ul-%d", time.Now().UnixNano())
+
+	runtime.EventsEmit(s.ctx, "sftp:transfer:start", map[string]interface{}{
+		"id": id, "connID": connID, "direction": "upload",
+		"name": stat.Name(), "total": total,
+	})
+
+	remote, err := sb.sftpClient.Create(remotePath)
+	if err != nil {
+		return err
+	}
+	defer remote.Close()
+
+	buf := make([]byte, 32*1024)
+	var written int64
+	for {
+		n, rerr := localFile.Read(buf)
+		if n > 0 {
+			if _, werr := remote.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			written += int64(n)
+			runtime.EventsEmit(s.ctx, "sftp:transfer:progress", map[string]interface{}{
+				"id": id, "written": written, "total": total,
+			})
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+	runtime.EventsEmit(s.ctx, "sftp:transfer:done", map[string]interface{}{"id": id, "connID": connID})
+	return nil
+}
+
+// DownloadFileDialog opens a save dialog, then downloads the remote file.
+func (s *SshManager) DownloadFileDialog(connID string, remotePath string, fileName string) error {
+	localPath, err := runtime.SaveFileDialog(s.ctx, runtime.SaveDialogOptions{
+		Title:           "Save file as",
+		DefaultFilename: fileName,
+	})
+	if err != nil || localPath == "" {
+		return nil // cancelled
+	}
+	return s.downloadFile(connID, remotePath, localPath)
+}
+
+func (s *SshManager) downloadFile(connID, remotePath, localPath string) error {
+	sb, err := s.sftpBundle(connID)
+	if err != nil {
+		return err
+	}
+	remote, err := sb.sftpClient.Open(remotePath)
+	if err != nil {
+		return err
+	}
+	defer remote.Close()
+
+	stat, _ := remote.Stat()
+	var total int64
+	if stat != nil {
+		total = stat.Size()
+	}
+	id := fmt.Sprintf("dl-%d", time.Now().UnixNano())
+	name := filepath.Base(remotePath)
+
+	runtime.EventsEmit(s.ctx, "sftp:transfer:start", map[string]interface{}{
+		"id": id, "connID": connID, "direction": "download",
+		"name": name, "total": total,
+	})
+
+	local, err := os.Create(localPath)
+	if err != nil {
+		return err
+	}
+	defer local.Close()
+
+	buf := make([]byte, 32*1024)
+	var written int64
+	for {
+		n, rerr := remote.Read(buf)
+		if n > 0 {
+			if _, werr := local.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			written += int64(n)
+			runtime.EventsEmit(s.ctx, "sftp:transfer:progress", map[string]interface{}{
+				"id": id, "written": written, "total": total,
+			})
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+	runtime.EventsEmit(s.ctx, "sftp:transfer:done", map[string]interface{}{"id": id, "connID": connID})
+	return nil
+}
+
+// DeleteRemoteFile removes a file or empty directory on the remote.
+func (s *SshManager) DeleteRemoteFile(connID string, path string) error {
+	sb, err := s.sftpBundle(connID)
+	if err != nil {
+		return err
+	}
+	return sb.sftpClient.Remove(path)
+}
+
+// RenameRemoteFile renames/moves a remote path.
+func (s *SshManager) RenameRemoteFile(connID string, oldPath string, newPath string) error {
+	sb, err := s.sftpBundle(connID)
+	if err != nil {
+		return err
+	}
+	return sb.sftpClient.Rename(oldPath, newPath)
+}
+
+// MakeRemoteDirectory creates a directory on the remote.
+func (s *SshManager) MakeRemoteDirectory(connID string, path string) error {
+	sb, err := s.sftpBundle(connID)
+	if err != nil {
+		return err
+	}
+	return sb.sftpClient.MkdirAll(path)
+}
+
+func (s *SshManager) sftpBundle(connID string) (*SshSessionBundle, error) {
+	s.mu.Lock()
+	sb, exists := s.sessions[connID]
+	s.mu.Unlock()
+	if !exists || sb.sftpClient == nil {
+		return nil, fmt.Errorf("SFTP not available for session %q", connID)
+	}
+	return sb, nil
+}
+
+// ---------------------------------------------------------------------------
+// I/O pumps
+// ---------------------------------------------------------------------------
 
 func (s *SshManager) readPump(connID string, sb *SshSessionBundle) {
 	buf := make([]byte, 32*1024)
@@ -207,17 +590,14 @@ func (s *SshManager) readPump(connID string, sb *SshSessionBundle) {
 			}
 			return
 		}
-		if n > 0 {
-			if s.ctx != nil {
-				s.mu.Lock()
-				_, stillExists := s.sessions[connID]
-				s.mu.Unlock()
-
-				if stillExists {
-					runtime.EventsEmit(s.ctx, "ssh:output:"+connID, string(buf[:n]))
-				} else {
-					return
-				}
+		if n > 0 && s.ctx != nil {
+			s.mu.Lock()
+			_, still := s.sessions[connID]
+			s.mu.Unlock()
+			if still {
+				runtime.EventsEmit(s.ctx, "ssh:output:"+connID, string(buf[:n]))
+			} else {
+				return
 			}
 		}
 	}
@@ -228,7 +608,6 @@ func (s *SshManager) startTelemetry(sb *SshSessionBundle) {
 	if err != nil {
 		return
 	}
-
 	s.mu.Lock()
 	sb.statSession = statSession
 	s.mu.Unlock()
@@ -238,40 +617,32 @@ func (s *SshManager) startTelemetry(sb *SshSessionBundle) {
 		statSession.Close()
 		return
 	}
-
 	script := `
-	while true; do
-	  cpu=$(vmstat 1 2 2>/dev/null | tail -1 | awk '{print 100-$15}')
-	  if [ -z "$cpu" ]; then cpu=$(top -bn1 2>/dev/null | grep -E "(Cpu|CPU)" | awk '{print $2+$4}' | head -n1); fi
-	  if [ -z "$cpu" ]; then cpu=0; fi
-	  
-	  mem=$(free -m 2>/dev/null | awk 'NR==2{printf "{\"used\":%s, \"total\":%s}", $3, $2}')
-	  if [ -z "$mem" ]; then mem="{\"used\":0, \"total\":0}"; fi
-	  
-	  disk=$(df / 2>/dev/null | awk 'NR==2 {print $5}' | sed 's/%//')
-	  if [ -z "$disk" ]; then disk=0; fi
-	  
-	  uptime=$(cat /proc/uptime 2>/dev/null | awk '{print $1}')
-	  if [ -z "$uptime" ]; then uptime=0; fi
-	  
-	  echo "{\"cpu\": $cpu, \"mem\": $mem, \"disk\": $disk, \"uptime\": $uptime}"
-	  sleep 2
-	done
-	`
-
+while true; do
+  cpu=$(vmstat 1 2 2>/dev/null | tail -1 | awk '{print 100-$15}')
+  if [ -z "$cpu" ]; then cpu=0; fi
+  mem=$(free -m 2>/dev/null | awk 'NR==2{printf "{\"used\":%s,\"total\":%s}",$3,$2}')
+  if [ -z "$mem" ]; then mem='{"used":0,"total":0}'; fi
+  disk=$(df / 2>/dev/null | awk 'NR==2{print $5}' | sed 's/%//')
+  if [ -z "$disk" ]; then disk=0; fi
+  uptime=$(cat /proc/uptime 2>/dev/null | awk '{print $1}')
+  if [ -z "$uptime" ]; then uptime=0; fi
+  echo "{\"cpu\":$cpu,\"mem\":$mem,\"disk\":$disk,\"uptime\":$uptime}"
+  sleep 2
+done
+`
 	if err := statSession.Start(script); err != nil {
 		statSession.Close()
 		return
 	}
-
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := scanner.Text()
 		if s.ctx != nil {
 			s.mu.Lock()
-			_, stillExists := s.sessions[sb.connectionID]
+			_, still := s.sessions[sb.connectionID]
 			s.mu.Unlock()
-			if !stillExists {
+			if !still {
 				break
 			}
 			runtime.EventsEmit(s.ctx, "ssh:telemetry:"+sb.connectionID, line)
@@ -279,7 +650,9 @@ func (s *SshManager) startTelemetry(sb *SshSessionBundle) {
 	}
 }
 
-// SFTP Functions
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
 
 type FileInfo struct {
 	Name    string
@@ -287,35 +660,4 @@ type FileInfo struct {
 	IsDir   bool
 	Mode    string
 	ModTime string
-}
-
-func (s *SshManager) ListDirectory(connID string, path string) ([]FileInfo, error) {
-	s.mu.Lock()
-	sb, exists := s.sessions[connID]
-	s.mu.Unlock()
-
-	if !exists || sb.sftpClient == nil {
-		return nil, fmt.Errorf("SFTP client not initialized or connected")
-	}
-
-	if path == "" {
-		path = "."
-	}
-
-	files, err := sb.sftpClient.ReadDir(path)
-	if err != nil {
-		return nil, err
-	}
-
-	var result []FileInfo
-	for _, f := range files {
-		result = append(result, FileInfo{
-			Name:  f.Name(),
-			Size:  f.Size(),
-			IsDir: f.IsDir(),
-			Mode:  f.Mode().String(),
-			ModTime: f.ModTime().Format(time.RFC3339),
-		})
-	}
-	return result, nil
 }

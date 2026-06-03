@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { X, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
+import { Modal } from '../ui/Modal';
+import { Input } from '../ui/Input';
+import { Button } from '../ui/Button';
 import { applyAccent, DEFAULT_ACCENT } from '../lib/accent';
 
 interface SettingsModalProps {
@@ -7,10 +10,7 @@ interface SettingsModalProps {
   theme: 'light' | 'dark';
 }
 
-export default function SettingsModal({ onClose, theme }: SettingsModalProps) {
-  // Accent is held in React state only; persistence through the Go vault lands
-  // in UI-1. applyAccent keeps --accent/-hover/-muted/--on-accent coherent (and
-  // AA-legible) so we never write --accent-color directly.
+export default function SettingsModal({ onClose, theme }: SettingsModalProps): JSX.Element {
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
 
   const handleSave = (e: React.FormEvent) => {
@@ -20,25 +20,35 @@ export default function SettingsModal({ onClose, theme }: SettingsModalProps) {
   };
 
   return (
-    <div className="vault-overlay">
-      <div className="vault-modal" style={{ width: '400px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', marginBottom: '20px' }}>
-          <h2 style={{ margin: 0 }}>Theme Settings</h2>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-main)', cursor: 'pointer' }}>
-            <X size={20} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSave} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '15px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-             <label style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Accent Color (Hex)</label>
-             <input className="vault-input" style={{ margin: '5px 0 0 0' }} value={accent} onChange={(e) => setAccent(e.target.value)} required />
-          </div>
-          <button type="submit" className="vault-btn" style={{ marginTop: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-            <Save size={18} /> Apply Theme
-          </button>
-        </form>
-      </div>
-    </div>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Theme Settings"
+      size="sm"
+      footer={
+        <Button
+          type="submit"
+          form="settings-form"
+          variant="primary"
+          leftIcon={<Save size={16} />}
+        >
+          Apply Theme
+        </Button>
+      }
+    >
+      <form
+        id="settings-form"
+        onSubmit={handleSave}
+        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-16)' }}
+      >
+        <Input
+          label="Accent Color (hex)"
+          value={accent}
+          onChange={(e) => setAccent(e.target.value)}
+          required
+          hint="e.g. #19b6b9 — derived hover and muted shades are computed automatically."
+        />
+      </form>
+    </Modal>
   );
 }

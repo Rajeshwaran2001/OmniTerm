@@ -1,0 +1,101 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.label {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-secondary);
+  line-height: var(--line-height-tight);
+  user-select: none;
+}
+
+.required {
+  color: var(--danger);
+}
+
+.inputRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input {
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-12);
+  background-color: var(--surface-base);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-tight);
+  outline: none;
+  transition:
+    border-color var(--duration-base) var(--easing-standard),
+    box-shadow var(--duration-base) var(--easing-standard);
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-muted);
+}
+
+.input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* type=number: remove spin buttons */
+.input[type='number']::-webkit-inner-spin-button,
+.input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+}
+
+.input.hasError {
+  border-color: var(--danger);
+}
+
+.input.hasError:focus-visible {
+  box-shadow: 0 0 0 2px rgba(227, 83, 79, 0.2);
+}
+
+/* Leave room for a suffix element */
+.input.hasSuffix {
+  padding-right: var(--space-32);
+}
+
+.suffix {
+  position: absolute;
+  right: var(--space-8);
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Suffix may contain interactive elements */
+.suffix * {
+  pointer-events: all;
+}
+
+.errorText {
+  font-size: var(--font-size-xs);
+  color: var(--danger);
+  line-height: var(--line-height-snug);
+}
+
+.hint {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  line-height: var(--line-height-snug);
+}

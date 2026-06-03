@@ -1,157 +1,160 @@
 import { useState, useEffect } from 'react';
-import { Lock, Unlock, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { DeriveKey } from '../../wailsjs/go/main/Vault'; // Wails generated bindings
+import { Lock, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { Modal } from '../ui/Modal';
+import { PasswordInput } from '../ui/PasswordInput';
+import { Button } from '../ui/Button';
+import { DeriveKey } from '../../wailsjs/go/main/Vault';
 import { LoadProfiles, VaultExists } from '../../wailsjs/go/main/Database';
+import styles from './VaultUnlock.module.css';
 
 interface VaultUnlockProps {
   onUnlock: () => void;
 }
 
-export default function VaultUnlock({ onUnlock }: VaultUnlockProps) {
+const STRENGTH_COLORS = ['#ef4444', '#ef4444', '#f59e0b', '#10b981', '#3b82f6'];
+const STRENGTH_LABELS = ['Worst', 'Worst', 'Fair', 'Good', 'Secure'];
+
+function calcStrength(pw: string): number {
+  if (!pw) return 0;
+  let score = 0;
+  if (pw.length > 8) score++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+  if (/[0-9]/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  return score;
+}
+
+export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element {
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [isSetupPhase, setIsSetupPhase] = useState(false);
-  const [strength, setStrength] = useState(0); // 0-4
+  const [isSetup, setIsSetup] = useState(false);
+  const strength = calcStrength(password);
 
   useEffect(() => {
-    VaultExists().then((exists: boolean) => {
-      setIsSetupPhase(!exists);
-    }).catch(console.error);
+    VaultExists()
+      .then((exists: boolean) => setIsSetup(!exists))
+      .catch(console.error);
   }, []);
 
-  // Calculate password strength live
-  useEffect(() => {
-    let score = 0;
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
     if (!password) {
-      setStrength(0);
+      setError('Password cannot be empty.');
       return;
     }
-    
-    if (password.length > 8) score += 1;
-    if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
-    if (/[0-9]/.test(password)) score += 1;
-    if (/[^A-Za-z0-9]/.test(password)) score += 1;
-    
-    setStrength(score);
-  }, [password]);
+    if (isSetup) {
+      if (password !== confirm) {
+        setError('Passwords do not match.');
+        return;
+      }
+      if (strength < 3) {
+        setError('Please choose a stronger password.');
+        return;
+      }
+    }
 
-  const strengthData = [
-    { label: 'Worst', color: '#ef4444' }, // 0-1
-    { label: 'Worst', color: '#ef4444' }, // 1
-    { label: 'Better', color: '#f59e0b' }, // 2
-    { label: 'Good', color: '#10b981' }, // 3
-    { label: 'Secure', color: '#3b82f6' } // 4
-  ];
-
-  const handleUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
     setLoading(true);
-    setError('');
-    
     try {
-      if (password.trim() === '') {
-         setError("Password cannot be empty.");
-         setLoading(false);
-         return;
-      }
-
-      if (isSetupPhase) {
-         if (password !== confirmPassword) {
-            setError("Passwords do not match.");
-            setLoading(false);
-            return;
-         }
-         if (strength < 3) {
-            setError("Please choose a stronger password.");
-            setLoading(false);
-            return;
-         }
-      }
-
       await DeriveKey(password);
-      
-      // Strict crypto validation: try to load the vault aggressively to see if the hash matches decryption
       try {
         await LoadProfiles();
-        onUnlock(); // Success
-      } catch (err: any) {
-        if (err.toString().includes("message authentication failed")) {
-           setError("Incorrect master password for existing vault.");
+        onUnlock();
+      } catch (err: unknown) {
+        const msg = String(err);
+        if (msg.includes('message authentication failed')) {
+          setError('Incorrect master password.');
+        } else if (msg.includes('vault file corrupt')) {
+          setError('Vault format has changed — please delete ~/.omniterm-vault.json to create a new vault.');
         } else {
-           // File doesn't exist yet, so brand new vault!
-           onUnlock();
+          // File absent (new vault) or other non-fatal error.
+          onUnlock();
         }
       }
-    } catch (err: any) {
-      setError(err.toString());
+    } catch (err: unknown) {
+      setError(String(err));
     } finally {
       setLoading(false);
     }
   };
 
+  const accentColor = isSetup ? 'var(--accent)' : 'var(--success)';
+
   return (
-    <div className="vault-overlay">
-      <div className="vault-modal">
-        <div style={{ marginBottom: '1rem', color: isSetupPhase ? 'var(--accent-color)' : '#10b981' }}>
-          {isSetupPhase ? <ShieldCheck size={48} strokeWidth={1.5} /> : <Lock size={48} strokeWidth={1.5} />}
-        </div>
-        <h2>{isSetupPhase ? 'Setup Master Password' : 'Secure Vault'}</h2>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', textAlign: 'center', margin: 0 }}>
-          {isSetupPhase 
-            ? 'Create a strong master password to encrypt your connection profiles.'
-            : 'Enter your master password to unlock the connection manager.'}
-        </p>
-
-        <form onSubmit={handleUnlock} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          <input
-            type="password"
-            className="vault-input"
-            placeholder={isSetupPhase ? "Choose Master Password" : "Master Password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={loading}
-            autoFocus
-          />
-
-          {isSetupPhase && (
-             <>
-               {/* Strength Meter */}
-               <div style={{ width: '100%', marginBottom: '8px' }}>
-                 <div style={{ display: 'flex', gap: '4px', height: '4px', marginBottom: '4px' }}>
-                   {[1, 2, 3, 4].map(level => (
-                     <div key={level} style={{ flex: 1, backgroundColor: strength >= level ? strengthData[strength].color : '#3f3f46', borderRadius: '2px', transition: 'background-color 0.3s' }} />
-                   ))}
-                 </div>
-                 <div style={{ textAlign: 'right', fontSize: '0.7rem', color: strength > 0 ? strengthData[strength].color : 'var(--text-muted)' }}>
-                    {strength > 0 ? strengthData[strength].label : 'Enter password'}
-                 </div>
-               </div>
-
-               <input
-                 type="password"
-                 className="vault-input"
-                 placeholder="Confirm Master Password"
-                 value={confirmPassword}
-                 onChange={(e) => setConfirmPassword(e.target.value)}
-                 disabled={loading}
-               />
-             </>
-          )}
-
-          {error && (
-            <div style={{ color: '#ef4444', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', marginTop: '6px', fontSize: '0.875rem' }}>
-              <ShieldAlert size={16} />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <button type="submit" className="vault-btn" style={{ marginTop: '5px' }} disabled={loading}>
-            {loading ? 'Processing...' : (isSetupPhase ? 'Create Vault' : 'Unlock OmniTerm')}
-          </button>
-        </form>
+    <Modal
+      isOpen
+      onClose={() => {}}
+      hideClose
+      title={isSetup ? 'Setup Master Password' : 'Unlock Vault'}
+      description={
+        isSetup
+          ? 'Create a strong master password to encrypt your connection profiles.'
+          : 'Enter your master password to unlock the connection manager.'
+      }
+      size="sm"
+    >
+      <div className={styles.iconWrap} style={{ color: accentColor }}>
+        {isSetup ? <ShieldCheck size={40} strokeWidth={1.5} /> : <Lock size={40} strokeWidth={1.5} />}
       </div>
-    </div>
+
+      <form className={styles.form} onSubmit={handleSubmit}>
+        <PasswordInput
+          label="Master Password"
+          placeholder={isSetup ? 'Choose a master password' : 'Enter master password'}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          disabled={loading}
+          autoFocus
+          required
+        />
+
+        {isSetup && password && (
+          <div>
+            <div className={styles.strengthRow}>
+              {[1, 2, 3, 4].map((lvl) => (
+                <div
+                  key={lvl}
+                  className={styles.strengthSegment}
+                  style={{
+                    backgroundColor: strength >= lvl ? STRENGTH_COLORS[strength] : 'var(--border-subtle)',
+                  }}
+                />
+              ))}
+            </div>
+            <div
+              className={styles.strengthLabel}
+              style={{ color: strength > 0 ? STRENGTH_COLORS[strength] : 'var(--text-muted)' }}
+            >
+              {strength > 0 ? STRENGTH_LABELS[strength] : 'Enter password'}
+            </div>
+          </div>
+        )}
+
+        {isSetup && (
+          <PasswordInput
+            label="Confirm Password"
+            placeholder="Confirm master password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            disabled={loading}
+            required
+          />
+        )}
+
+        {error && (
+          <div className={styles.errorRow}>
+            <ShieldAlert size={15} aria-hidden="true" />
+            <span role="alert">{error}</span>
+          </div>
+        )}
+
+        <Button type="submit" variant="primary" size="lg" isLoading={loading} style={{ width: '100%' }}>
+          {isSetup ? 'Create Vault' : 'Unlock OmniTerm'}
+        </Button>
+      </form>
+    </Modal>
   );
 }

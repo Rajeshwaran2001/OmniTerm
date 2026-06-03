@@ -147,30 +147,3 @@
   }
 }
 
-/* ---------------------------------------------------------------------------
- * COMPATIBILITY SHIM — alias OLD token names to the new ones so existing
- * screens (VaultUnlock, AddConnectionModal, SettingsModal, NetworkTools, App.css)
- * keep working until they are migrated. Remove once all screens use new tokens.
- * Applies to both themes via the var() indirection.
- * ------------------------------------------------------------------------- */
-:root,
-[data-theme='light'] {
-  --bg-app: var(--surface-base);
-  --bg-panel: var(--surface-panel);
-  --bg-panel-hover: var(--surface-card);
-  --bg-input: var(--surface-base);
-
-  --text-main: var(--text-primary);
-  /* --text-muted already exists with the same name; keep as alias of itself */
-
-  --border-color: var(--border-subtle);
-
-  --accent-color: var(--accent);
-  /* --accent-hover already exists with the same name */
-
-  --shadow-sm: var(--shadow-1);
-  --shadow-md: var(--shadow-2);
-  --shadow-float: var(--shadow-overlay);
-
-  --font-family: var(--font-ui);
-}

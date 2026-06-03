@@ -15,12 +15,13 @@ var assets embed.FS
 func main() {
 	app := NewApp()
 	vault := NewVault()
-	sshManager := NewSshManager()
 	db := NewDatabase(vault)
+	sshManager := NewSshManager(db)
+	tunnelManager := NewTunnelManager(sshManager)
 	rdpManager := NewRdpManager()
+	vncManager := NewVncManager()
 	scanner := NewNetworkScanner()
 
-	// Create application with options
 	err := wails.Run(&options.App{
 		Title:  "OmniTerm",
 		Width:  1024,
@@ -28,20 +29,24 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
+		BackgroundColour: &options.RGBA{R: 13, G: 16, B: 20, A: 1},
 		OnStartup: func(ctx context.Context) {
 			app.startup(ctx)
 			sshManager.startup(ctx)
 			db.startup(ctx)
+			tunnelManager.startup(ctx)
 			rdpManager.startup(ctx)
+			vncManager.startup(ctx)
 			scanner.startup(ctx)
 		},
 		Bind: []interface{}{
 			app,
 			vault,
-			sshManager,
 			db,
+			sshManager,
+			tunnelManager,
 			rdpManager,
+			vncManager,
 			scanner,
 		},
 	})

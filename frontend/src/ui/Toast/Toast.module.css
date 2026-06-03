@@ -1,0 +1,102 @@
+.region {
+  position: fixed;
+  bottom: var(--space-20);
+  right: var(--space-20);
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: 380px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  background-color: var(--surface-overlay);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 3px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  pointer-events: all;
+  animation: toast-in var(--duration-slow) var(--easing-standard);
+}
+
+.icon {
+  flex: none;
+  display: flex;
+}
+
+.message {
+  flex: 1;
+  line-height: var(--line-height-snug);
+}
+
+.close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+  opacity: 0.7;
+  transition: opacity var(--duration-fast) var(--easing-standard);
+}
+
+.close:hover {
+  opacity: 1;
+}
+
+/* Semantic left-border + icon tint per variant */
+.success {
+  border-left-color: var(--success);
+}
+.success .icon {
+  color: var(--success);
+}
+
+.error {
+  border-left-color: var(--danger);
+}
+.error .icon {
+  color: var(--danger);
+}
+
+.warning {
+  border-left-color: var(--warning);
+}
+.warning .icon {
+  color: var(--warning);
+}
+
+.info {
+  border-left-color: var(--info);
+}
+.info .icon {
+  color: var(--info);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

@@ -15,6 +15,8 @@ export interface ModalProps {
   size?: ModalSize;
   children: ReactNode;
   footer?: ReactNode;
+  /** When true the × button is hidden and Esc does not close the dialog. */
+  hideClose?: boolean;
 }
 
 /**
@@ -31,13 +33,15 @@ export function Modal({
   size = 'md',
   children,
   footer,
+  hideClose = false,
 }: ModalProps): JSX.Element {
   return (
-    <Dialog.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open={isOpen} onOpenChange={(open) => !open && !hideClose && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.overlay}>
           <Dialog.Content
             className={`${styles.content} ${styles[size]}`}
+            onEscapeKeyDown={hideClose ? (e) => e.preventDefault() : undefined}
             {...(description ? {} : { 'aria-describedby': undefined })}
           >
             <div className={styles.header}>
@@ -47,17 +51,19 @@ export function Modal({
                   <Dialog.Description className={styles.description}>{description}</Dialog.Description>
                 ) : null}
               </div>
-              <Dialog.Close asChild>
-                <Button
-                  className={styles.closeButton}
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  aria-label="Close dialog"
-                >
-                  <X size={16} />
-                </Button>
-              </Dialog.Close>
+              {!hideClose && (
+                <Dialog.Close asChild>
+                  <Button
+                    className={styles.closeButton}
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    aria-label="Close dialog"
+                  >
+                    <X size={16} />
+                  </Button>
+                </Dialog.Close>
+              )}
             </div>
 
             <div className={styles.body}>{children}</div>
