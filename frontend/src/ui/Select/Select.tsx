@@ -1,5 +1,6 @@
 import { forwardRef, useId } from 'react';
 import type { SelectHTMLAttributes } from 'react';
+import { ChevronDown } from 'lucide-react';
 import styles from './Select.module.css';
 
 export interface SelectOption {
@@ -29,20 +30,25 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           {required && <span className={styles.required} aria-hidden="true"> *</span>}
         </label>
       )}
-      <select
-        ref={ref}
-        id={id}
-        required={required}
-        className={[styles.select, error ? styles.hasError : '', className ?? ''].filter(Boolean).join(' ')}
-        aria-invalid={error ? 'true' : undefined}
-        {...rest}
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+      <div className={styles.selectRow}>
+        <select
+          ref={ref}
+          id={id}
+          required={required}
+          className={[styles.select, error ? styles.hasError : '', className ?? ''].filter(Boolean).join(' ')}
+          aria-invalid={error ? 'true' : undefined}
+          {...rest}
+        >
+          {options.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <span className={styles.chevron} aria-hidden="true">
+          <ChevronDown size={14} />
+        </span>
+      </div>
       {error && <span className={styles.errorText} role="alert">{error}</span>}
       {!error && hint && <span className={styles.hint}>{hint}</span>}
     </div>

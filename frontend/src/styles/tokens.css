@@ -42,6 +42,7 @@
   --success: #38b36b;
   --warning: #d99a2b;
   --danger: #e3534f;
+  --danger-muted: rgba(227, 83, 79, 0.18);
   --info: #3c93e0;
 
   /* ---- Connection status ---- */
@@ -86,6 +87,9 @@
   --space-32: 32px;
   --space-48: 48px;
 
+  /* ---- Control dimensions ---- */
+  --control-height: 34px; /* shared height for Input, Select, and similar form controls */
+
   /* ---- Radii ---- */
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -129,6 +133,7 @@
   --success: #1f8f4e;
   --warning: #b3760f;
   --danger: #c43a36;
+  --danger-muted: rgba(196, 58, 54, 0.16);
   --info: #1f6fc4;
 
   --status-connected: #1f8f4e;

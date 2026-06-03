@@ -23,14 +23,19 @@ export default function TerminalTab({ connID, isActive, onDisconnect }: Terminal
   useEffect(() => {
     if (!terminalRef.current) return;
 
+    const rootStyle = getComputedStyle(document.documentElement);
+    const monoFont = rootStyle.getPropertyValue('--font-mono').trim();
+    const foreground = rootStyle.getPropertyValue('--text-primary').trim();
+    const cursor = rootStyle.getPropertyValue('--accent').trim();
+
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: '"Fira Code", monospace, "Inter"',
+      fontFamily: monoFont || 'monospace',
       fontSize: 14,
       theme: {
         background: 'transparent',
-        foreground: '#f1f5f9',
-        cursor: '#3b82f6',
+        foreground,
+        cursor,
       },
     });
 
@@ -99,8 +104,8 @@ export default function TerminalTab({ connID, isActive, onDisconnect }: Terminal
   }, [isActive]);
 
   return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', backgroundColor: '#000' }}>
-      <div style={{ flex: 1, padding: '10px', overflow: 'hidden' }} ref={terminalRef} />
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--surface-terminal)' }}>
+      <div style={{ flex: 1, padding: 'var(--space-8)', overflow: 'hidden' }} ref={terminalRef} />
       <SystemMonitorBar connID={connID} />
     </div>
   );
