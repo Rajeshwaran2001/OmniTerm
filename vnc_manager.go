@@ -34,11 +34,11 @@ func (v *VncManager) Launch(host string, port int, password string) error {
 	case "darwin":
 		return v.launchDarwin(host, port)
 	default:
-		return v.launchLinux(host, port, password)
+		return v.launchLinux(host, port)
 	}
 }
 
-func (v *VncManager) launchLinux(host string, port int, password string) error {
+func (v *VncManager) launchLinux(host string, port int) error {
 	// Display number for VNC convention: port - 5900.
 	display := port - 5900
 	addr := fmt.Sprintf("%s:%d", host, display)

@@ -101,6 +101,12 @@ func buildHostKeyCallback(khPath string) (ssh.HostKeyCallback, error) {
 
 // AddKnownHost appends a host key to ~/.omniterm_known_hosts.
 func (s *SshManager) AddKnownHost(host string, port int, keyType string, keyBase64 string) error {
+	return addKnownHostToFile(knownHostsPath(), host, port, keyBase64)
+}
+
+// addKnownHostToFile appends a host key line to the given known_hosts file.
+// Separated from AddKnownHost so tests can pass a tempdir path.
+func addKnownHostToFile(path, host string, port int, keyBase64 string) error {
 	keyBytes, err := base64.StdEncoding.DecodeString(keyBase64)
 	if err != nil {
 		return fmt.Errorf("invalid key encoding: %w", err)
@@ -114,7 +120,7 @@ func (s *SshManager) AddKnownHost(host string, port int, keyType string, keyBase
 		addr = fmt.Sprintf("[%s]:%d", host, port)
 	}
 	line := knownhosts.Line([]string{addr}, key)
-	fh, err := os.OpenFile(knownHostsPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	fh, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
 		return fmt.Errorf("cannot open known-hosts file: %w", err)
 	}
@@ -437,7 +443,7 @@ func (s *SshManager) uploadFile(connID, localPath, remotePath string) error {
 	total := stat.Size()
 	id := fmt.Sprintf("ul-%d", time.Now().UnixNano())
 
-	runtime.EventsEmit(s.ctx, "sftp:transfer:start", map[string]interface{}{
+	runtime.EventsEmit(s.ctx, "sftp:transfer:start", map[string]any{
 		"id": id, "connID": connID, "direction": "upload",
 		"name": stat.Name(), "total": total,
 	})
@@ -457,7 +463,7 @@ func (s *SshManager) uploadFile(connID, localPath, remotePath string) error {
 				return werr
 			}
 			written += int64(n)
-			runtime.EventsEmit(s.ctx, "sftp:transfer:progress", map[string]interface{}{
+			runtime.EventsEmit(s.ctx, "sftp:transfer:progress", map[string]any{
 				"id": id, "written": written, "total": total,
 			})
 		}
@@ -468,7 +474,7 @@ func (s *SshManager) uploadFile(connID, localPath, remotePath string) error {
 			return rerr
 		}
 	}
-	runtime.EventsEmit(s.ctx, "sftp:transfer:done", map[string]interface{}{"id": id, "connID": connID})
+	runtime.EventsEmit(s.ctx, "sftp:transfer:done", map[string]any{"id": id, "connID": connID})
 	return nil
 }
 
@@ -503,7 +509,7 @@ func (s *SshManager) downloadFile(connID, remotePath, localPath string) error {
 	id := fmt.Sprintf("dl-%d", time.Now().UnixNano())
 	name := filepath.Base(remotePath)
 
-	runtime.EventsEmit(s.ctx, "sftp:transfer:start", map[string]interface{}{
+	runtime.EventsEmit(s.ctx, "sftp:transfer:start", map[string]any{
 		"id": id, "connID": connID, "direction": "download",
 		"name": name, "total": total,
 	})
@@ -523,7 +529,7 @@ func (s *SshManager) downloadFile(connID, remotePath, localPath string) error {
 				return werr
 			}
 			written += int64(n)
-			runtime.EventsEmit(s.ctx, "sftp:transfer:progress", map[string]interface{}{
+			runtime.EventsEmit(s.ctx, "sftp:transfer:progress", map[string]any{
 				"id": id, "written": written, "total": total,
 			})
 		}
@@ -534,7 +540,7 @@ func (s *SshManager) downloadFile(connID, remotePath, localPath string) error {
 			return rerr
 		}
 	}
-	runtime.EventsEmit(s.ctx, "sftp:transfer:done", map[string]interface{}{"id": id, "connID": connID})
+	runtime.EventsEmit(s.ctx, "sftp:transfer:done", map[string]any{"id": id, "connID": connID})
 	return nil
 }
 

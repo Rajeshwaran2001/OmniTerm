@@ -44,6 +44,27 @@ Follows the standards above; builds (go build + npm run build); has tests for ne
 (security paths first); exported APIs documented; no token/type/crypto duplication; passed
 the relevant reviewer agent.
 
+## Phase progress
+- UI-0  ✅ tokens.css, IBM Plex Sans + JetBrains Mono, accent.ts, Button + Modal + Input +
+         PasswordInput + Select + Toast primitives, Storybook 8, Vitest; all screens off
+         compat shim; TerminalTab font/color tokens; 31 tests passing.
+- Phase 0 ✅ git, LICENSE, README, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md,
+           .gitignore, CI (ci.yml + govulncheck + npm audit), release workflow (release.yml).
+- Phase 1 ✅ Argon2id KDF (time=3,mem=64MB,p=4), TOFU known-hosts, auto-lock, memory zeroing.
+- Phase 2 ✅ SSH key auth, Keychain (Ed25519/ECDSA/RSA), agent forwarding, jump hosts,
+           snippets/macros wired, port forwarding (local+SOCKS5), E2E identity keypair
+           (GetOrCreateIdentityKey), full SFTP (upload/download/delete/rename/mkdir).
+- Phase 3 ✅ RdpBackend interface (Windows mstsc/Linux xfreerdp/macOS), VncManager,
+           cross-platform build matrix (CI+release), govulncheck + npm audit in CI.
+- Phase 4 ✅ Security-critical test coverage: 40 Go tests across vault KDF (Argon2id
+           round-trip, tamper, wrong-pw, memory-zeroing, parameter pin), known-hosts
+           (TOFU, mismatch, persistence, non-std port, InsecureIgnoreHostKey source
+           guard), key-wrapping (WrapKey/UnwrapKey, wrong key, tamper, revocation).
+           `key_wrap.go` (X25519 + NaCl box) written as Phase 6 groundwork.
+           `addKnownHostToFile` refactored for path-injectability; `interface{}` → `any`;
+           VNC unused param removed. All security gaps from reviewer addressed.
+- UI-1..UI-4, Phases 5–8: not started.
+
 ## Workflow
 Main session = tech lead: plan from the roadmap, delegate to specialist subagents, review.
 Use security-reviewer for any crypto/auth/secret-handling change. Use code-reviewer after
