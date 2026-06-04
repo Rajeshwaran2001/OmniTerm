@@ -81,7 +81,17 @@ the relevant reviewer agent.
             theme import button). lib/termThemes.ts parses .itermcolors (DOMParser, RGB
             0–1 → #rrggbb with zero-padding) and base16 JSON → xterm ITheme. Theme/font
             applied live via terminal.options. 58 frontend tests passing. Code-reviewer APPROVED.
-- UI-1..UI-4, Phases 6–8: not started.
+- UI-0 audit ✅ Token drift fixed: SystemMonitorBar fully tokenised (CSS module,
+             EventsOn unsubscribe fix); TunnelsPanel badge px → tokens; Tabs.tsx
+             named constants; VaultUnlock stories; HostKeyPrompt tests (5 tests).
+             67 frontend tests passing.
+- Phase 6 ✅ Sync server scaffold: server/ (github.com/omniterm/server, own go.mod,
+            AGPLv3). Chi router, /health, POST /auth/register + /auth/login.
+            Store interface, SQLite backend (self-host), Postgres stub. Zero-knowledge
+            auth: auth_key split (§6.2), server-side Argon2id re-hash, timing-safe
+            unknown-email path (dummy Argon2id work). docker-compose + Dockerfile.
+            Security-reviewer APPROVED after H-1 timing-oracle fix.
+- UI-1..UI-4, Phases 7–8: not started.
 
 ## Workflow
 Main session = tech lead: plan from the roadmap, delegate to specialist subagents, review.
