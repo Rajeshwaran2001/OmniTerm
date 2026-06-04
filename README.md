@@ -1,94 +1,87 @@
 # OmniTerm
 
-> Termius-class UX and RDM-style breadth — open source, local-first, and zero-knowledge whether you self-host or use our cloud.
+> A local-first, open-source remote-access workbench for SSH, SFTP, RDP, and network tooling — with an optional zero-knowledge sync server that never sees your secrets.
 
-## What it is
+<!-- Screenshot / GIF coming soon — run `wails dev` to see it live. -->
 
-OmniTerm is a local-first, open-source remote-access workbench for sysadmins, DevOps engineers, and homelabbers: one native desktop app for SSH, SFTP, RDP, and network tooling. The desktop app is fully functional **offline** and free forever — no account, no server required, ever. An **optional** zero-knowledge sync server (self-hosted or managed) stores only ciphertext and never sees your secrets; the client never depends on it to function.
+## What it does
 
-## Status
+OmniTerm is one native desktop app for SSH, SFTP, RDP/VNC, and network tools, backed by an encrypted local vault. It runs fully offline and free forever — no account, no server required. An optional self-hosted sync server stores only ciphertext, so you can share connections across devices and teams without trusting the server with your credentials.
 
-Active development toward v1.0. Security hardening (Phases 1–6) and team vaults/RBAC/audit (Phase 7) are complete. See **Security status** below.
+## Features
 
-## Features today
+**Working today**
 
-- **SSH:** full interactive PTY shell, multi-session tabs, window resize, font/theme customisation, broadcast-to-all-tabs.
-- **SFTP:** full file browser (upload/download/delete/rename/mkdir) with per-transfer progress queue.
-- **SSH key auth:** Ed25519/ECDSA/RSA key generation and import; SSH agent support; jump hosts; port forwarding (local + SOCKS5).
-- **RDP & VNC:** cross-platform launch (Windows `mstsc`, Linux `xfreerdp`, macOS).
-- **Live telemetry:** multi-host dashboard with per-session CPU/mem/disk sparklines and configurable alert thresholds.
-- **Network tools:** subnet scanner and port-range scanner.
-- **Encrypted local vault:** AES-256-GCM with Argon2id KDF, OS-keychain biometric unlock, auto-lock.
-- **Zero-knowledge sync:** optional self-hosted or managed server (`docker-compose up`); encrypted vault items pushed/pulled over HTTPS; server stores only ciphertext.
-- **Team vaults & RBAC:** teams with owner/admin/member/read-only roles; per-member content-key wrapping (X25519/NaCl box, client-side only); metadata-only audit log. Web admin UI deferred to Phase 8.
-- **Themed UI:** light/dark themes, configurable accent, command palette (⌘K), IBM Plex Sans + JetBrains Mono.
+- **SSH** — interactive PTY shell, multi-session tabs, window resize, broadcast-to-all-tabs, terminal themes (.itermcolors / base16) and live font/color tuning.
+- **SFTP** — full file browser (upload/download/delete/rename/mkdir) with a per-transfer progress queue.
+- **SSH key auth** — Ed25519/ECDSA/RSA generation and import, SSH agent forwarding, jump hosts, and port forwarding (local + SOCKS5).
+- **RDP & VNC** — cross-platform launch (Windows `mstsc`, Linux `xfreerdp`, macOS).
+- **Live telemetry** — multi-host dashboard with per-session CPU/mem/disk sparklines and configurable alert thresholds.
+- **Network tools** — subnet scanner and port-range scanner.
+- **Encrypted local vault** — AES-256-GCM with Argon2id KDF, auto-lock, and OS-keychain biometric unlock (Touch ID / Windows Hello / libsecret).
+- **Zero-knowledge sync** — optional self-hosted server; vault items pushed/pulled over HTTPS as ciphertext only.
+- **Team vaults & RBAC** — owner/admin/member/read-only roles, per-member content-key wrapping (X25519/NaCl box, client-side), and a metadata-only audit log.
+- **Command palette** (⌘K / Ctrl+K), light/dark themes, configurable accent.
 
-## Security status
+**Deferred (not yet shipped)**
 
-Honest by design (see [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md) and [SECURITY.md](SECURITY.md)).
+- FIDO2 / YubiKey hardware-key unlock — biometric unlock works today; hardware keys are planned.
+- Full team-vault key rotation on member removal — revocation stops future key distribution; full re-wrap to remaining members is in progress (see [SECURITY.md](SECURITY.md)).
+- Web admin UI for team management — planned for v1.1; teams are managed from the desktop client for now.
+- Postgres backend for the sync server — SQLite ships today; the Postgres store is a stub.
+- Published binaries — build from source for now (see below).
 
-| Capability | Status | Notes |
-|---|---|---|
-| Encrypted-at-rest vault (AES-256-GCM) | ✅ | Fresh random nonce per write; versioned format. |
-| Strong KDF (Argon2id) | ✅ | time=3, mem=64 MiB, threads=4; per-vault random salt. |
-| Host-key verification (TOFU) | ✅ | `~/.omniterm_known_hosts`; mismatch is a hard reject. |
-| SSH key auth + agent forwarding | ✅ | Ed25519/ECDSA/RSA; no plaintext key on bastion. |
-| Key zeroed on lock | ✅ | Master key cleared from memory on vault lock. |
-| OS-keychain biometric unlock | ✅ | Touch ID / Windows Hello / libsecret via NaCl-wrapped key. |
-| Zero-knowledge sync server | ✅ | Auth-key/enc-key split (§6.2); server stores only ciphertext; timing-oracle fix shipped. |
-| Team vaults / RBAC | ✅ | owner/admin/member/read-only; per-member content-key wrapping client-side. |
-| Metadata audit log | ✅ | auth, vault access, membership changes; team-scoped; no session content. |
-| Team vault key rotation | 🔲 | Version bumping and staleness detection shipped; full re-wrap on revocation is Phase 8. |
-| Web admin UI | 🔲 | Phase 8 — deferred. |
-| Hardware key (FIDO2/YubiKey) | 🔲 | Phase 5 stretch — planned. |
+## Install
 
-## Tech stack
-
-Wails v2 (Go) + React 18 + TypeScript + Vite. Terminal via xterm.js; icons via lucide-react.
-
-## Building from source
-
-Building from source is currently the only way to run OmniTerm — there are no published release artifacts yet.
+There are no published binaries yet — build from source.
 
 **Prerequisites**
 
 - Go 1.20+ (`go version`)
-- Node.js 18+ and npm (`node -v`, `npm -v`)
-- Wails CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest` (`wails version`)
+- Node.js 18+ and npm (`node -v`)
+- Wails CLI — `go install github.com/wailsapp/wails/v2/cmd/wails@latest` (`wails version`)
 
-**Clone**
+**Build & run**
 
 ```bash
 git clone https://github.com/<your-org>/OmniTerm.git
 cd OmniTerm
-```
-
-**Run / build the app**
-
-```bash
-wails dev     # hot-reloading dev mode (Go backend + React frontend)
+wails dev     # hot-reloading dev mode
 wails build   # native executable in build/bin
 ```
 
-**Frontend-only development**
+Frontend-only development:
 
 ```bash
 cd frontend
 npm install
-npm run build      # tsc + vite build
-npm run storybook  # component workbench
 npm test           # vitest
+npm run storybook  # component workbench
 ```
 
-## Documentation
+## Quick-start: sync server (self-host)
 
-- [docs/PROJECT-PLAN.md](docs/PROJECT-PLAN.md) — roadmap, architecture, and security model.
-- [docs/UI-PLAN.md](docs/UI-PLAN.md) — design system and UI roadmap.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — how to build, the architecture, and coding standards.
-- [SECURITY.md](SECURITY.md) — threat model and vulnerability disclosure.
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community expectations.
-- [LICENSE](LICENSE) — Apache-2.0.
+The sync server is optional. To run it locally:
+
+```bash
+cd server
+docker-compose up
+```
+
+This serves on `http://localhost:8080` with a SQLite database in a Docker volume. For any non-local deployment, **put it behind a TLS reverse proxy** — the client refuses non-HTTPS endpoints except on loopback.
+
+## Security model
+
+The vault is encrypted with AES-256-GCM, keyed by an Argon2id KDF (time=3, mem=64 MiB) with a per-vault random salt; the master key is zeroed from memory on lock. Sync is zero-knowledge: the password is split into two independent, domain-separated Argon2id derivations — an **auth key** (sent to the server, re-hashed server-side) and an **encryption key** (never leaves the device) — so the server stores only ciphertext and cannot decrypt anything it holds. Team vaults use a random content key wrapped to each member's X25519 public key via NaCl box, client-side; the server only ever sees the opaque wrapped blob. See [SECURITY.md](SECURITY.md) for the full threat model and the honest list of known weak spots.
+
+## Roadmap
+
+Architecture, security model, and the phased roadmap live in [docs/PROJECT-PLAN.md](docs/PROJECT-PLAN.md).
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the build setup, architecture, and coding standards.
 
 ## License
 
-The desktop client is licensed under **Apache-2.0** (see [LICENSE](LICENSE)). The optional sync server (`server/`) is released under **AGPLv3** (see [docs/PROJECT-PLAN.md §9](docs/PROJECT-PLAN.md)).
+The desktop client (this repository root) is licensed under **Apache-2.0** (see [LICENSE](LICENSE)). The optional sync server in `server/` is released under **AGPLv3**.

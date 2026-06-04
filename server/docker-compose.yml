@@ -1,4 +1,8 @@
 version: "3.9"
+# IMPORTANT: the server speaks plain HTTP. Before exposing it to the internet you
+# MUST terminate TLS at a reverse proxy (nginx, Caddy, Traefik, etc.). Publishing
+# port 8080 directly on a public interface sends auth keys in cleartext.
+# See README.md → "TLS requirement (important)".
 services:
   server:
     build: .

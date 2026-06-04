@@ -316,6 +316,9 @@ func TestRequireHTTPS(t *testing.T) {
 		{"http://127.0.0.1:8080", true},
 		{"http://[::1]", true},
 		{"http://[::1]:8080", true},
+		{"http://[::1]:8080/other/path", true},
+		{"http://[0:0:0:0:0:0:0:1]", true},     // full-form IPv6 loopback
+		{"http://[::ffff:127.0.0.1]", true},    // IPv4-mapped loopback
 		{"ftp://sync.example.com", false},
 		{"", false},
 	}

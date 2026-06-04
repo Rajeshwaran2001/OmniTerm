@@ -7,9 +7,6 @@ works fully offline without it; this server adds account-based sync of
 This is a separate Go module (`github.com/omniterm/server`) and is licensed
 under **AGPLv3** — see Licensing below.
 
-> Phase 6 scaffold: `/health` plus the account layer (register, login). Sync
-> endpoints are not implemented yet.
-
 ## Zero-knowledge design
 
 The server is **zero-knowledge**. It stores only:
@@ -60,13 +57,61 @@ go build ./cmd/server
 ./server -addr :8080 -db omniterm.db
 ```
 
+## TLS requirement (important)
+
+The server listens over **plain HTTP**. For any non-loopback deployment
+(self-hosted or managed) you **must** terminate TLS at a reverse proxy
+(nginx, Caddy, Traefik, etc.) before exposing the server publicly.
+The desktop client enforces this: it rejects non-`https://` server URLs
+for any non-loopback address. Running without TLS on a public interface
+sends the auth key in cleartext.
+
+Example nginx snippet:
+```nginx
+server {
+    listen 443 ssl;
+    server_name sync.example.com;
+    ssl_certificate     /etc/letsencrypt/live/sync.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/sync.example.com/privkey.pem;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+Caddy (automatic HTTPS):
+```caddyfile
+sync.example.com {
+    reverse_proxy localhost:8080
+}
+```
+
 ## API
 
-| Method | Path             | Body                                | Success                          |
-|--------|------------------|-------------------------------------|----------------------------------|
-| GET    | `/health`        | —                                   | `{"status":"ok","version":"…"}`  |
-| POST   | `/auth/register` | `{"email":"…","auth_key":"…"}`      | `{"session_token":"…"}`          |
-| POST   | `/auth/login`    | `{"email":"…","auth_key":"…"}`      | `{"session_token":"…"}`          |
+| Method | Path                              | Description                                |
+|--------|-----------------------------------|--------------------------------------------|
+| GET    | `/health`                         | Liveness probe; `{"status":"ok","version":"…"}` |
+| POST   | `/auth/register`                  | Create an account; returns a session token |
+| POST   | `/auth/login`                     | Authenticate; returns a session token      |
+| POST   | `/sync/push`                      | Upload encrypted vault items               |
+| GET    | `/sync/pull`                      | Download encrypted vault items             |
+| DELETE | `/sync/items/{id}`                | Delete an account-scoped vault item        |
+| GET    | `/accounts/me`                    | Current account profile                    |
+| POST   | `/accounts/public-key`            | Publish the account's E2E public key       |
+| GET    | `/accounts/lookup`                | Look up an account public key by email     |
+| POST   | `/teams`                          | Create a team                              |
+| GET    | `/teams`                          | List teams the caller belongs to           |
+| DELETE | `/teams/{id}`                     | Delete a team (owner only)                 |
+| POST   | `/teams/{id}/members`             | Add a member                               |
+| GET    | `/teams/{id}/members`             | List members                               |
+| PATCH  | `/teams/{id}/members/{uid}`       | Change a member's role                      |
+| DELETE | `/teams/{id}/members/{uid}`       | Remove a member                            |
+| POST   | `/teams/{id}/vaults`              | Push an encrypted team vault blob          |
+| GET    | `/teams/{id}/vaults`              | List/download team vault blobs             |
+| GET    | `/teams/{id}/audit`              | Read the team audit log                    |
+
+All routes except `/health`, `/auth/register`, and `/auth/login` require a
+`Authorization: Bearer <session_token>` header.
 
 Errors are returned as `{"error":"message"}` with an appropriate status
 (`400` bad request, `401` unauthorized, `409` duplicate email, `500` internal).

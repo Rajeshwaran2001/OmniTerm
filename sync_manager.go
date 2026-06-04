@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,27 +108,23 @@ func (s *SyncManager) Login(serverURL, email, password string) error {
 }
 
 // requireHTTPS rejects any serverURL whose scheme is not "https". A loopback
-// address (localhost / 127.0.0.1 / ::1) may use http for local dev only.
+// address (localhost / 127.0.0.1 / ::1, including IPv4-mapped and full-form IPv6)
+// may use http for local dev only. URLs are parsed with net/url and loopback is
+// determined by net.IP.IsLoopback so every IPv6 spelling is handled uniformly.
 func requireHTTPS(serverURL string) error {
-	lower := strings.ToLower(strings.TrimSpace(serverURL))
-	if strings.HasPrefix(lower, "https://") {
+	u, err := url.Parse(strings.TrimSpace(serverURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return errInsecureURL
+	}
+	if u.Scheme == "https" {
 		return nil
 	}
-	if rest, ok := strings.CutPrefix(lower, "http://"); ok {
-		host := rest
-		host = strings.SplitN(host, "/", 2)[0] // drop path
-		// Strip port: for IPv6 [::1]:port, keep the bracket form for comparison.
-		if strings.HasPrefix(host, "[") {
-			// bracket IPv6: [::1] or [::1]:port
-			end := strings.Index(host, "]")
-			if end > 0 {
-				host = host[:end+1] // keep "[::1]"
-			}
-		} else {
-			host = strings.SplitN(host, ":", 2)[0] // strip optional port for IPv4/hostname
-		}
-		if host == "localhost" || host == "127.0.0.1" || host == "[::1]" {
-			return nil // allow plaintext on loopback for self-host dev
+	if u.Scheme == "http" {
+		// Allow plaintext only on loopback (local dev / self-host testing).
+		host := u.Hostname() // strips port, unwraps [::1] brackets
+		ip := net.ParseIP(host)
+		if host == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return nil
 		}
 		return errInsecureURL
 	}
