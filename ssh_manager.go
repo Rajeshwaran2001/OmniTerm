@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,19 +34,37 @@ type SshSessionBundle struct {
 	stdin        io.WriteCloser
 	stdout       io.Reader
 	connectionID string
+	hostname     string
+}
+
+// SessionInfo is a serializable summary of an active SSH session, exposed to
+// the frontend so it can track multiple hosts simultaneously.
+type SessionInfo struct {
+	ConnectionID string
+	Hostname     string
+}
+
+// alertThresholds holds per-connection telemetry alert limits. A value of 0
+// (or less) disables alerting for that metric. cpu/mem/disk are percentages.
+type alertThresholds struct {
+	cpu  float64
+	mem  float64
+	disk float64
 }
 
 type SshManager struct {
-	ctx      context.Context
-	db       *Database // for key lookup during auth
-	sessions map[string]*SshSessionBundle
-	mu       sync.Mutex
+	ctx        context.Context
+	db         *Database // for key lookup during auth
+	sessions   map[string]*SshSessionBundle
+	thresholds map[string]*alertThresholds
+	mu         sync.Mutex
 }
 
 func NewSshManager(db *Database) *SshManager {
 	return &SshManager{
-		db:       db,
-		sessions: make(map[string]*SshSessionBundle),
+		db:         db,
+		sessions:   make(map[string]*SshSessionBundle),
+		thresholds: make(map[string]*alertThresholds),
 	}
 }
 
@@ -211,7 +231,7 @@ func (s *SshManager) ConnectWithAuth(host string, port int, username string, aut
 		return "", err
 	}
 
-	return s.openSession(client, jumpClient)
+	return s.openSession(client, jumpClient, host)
 }
 
 func (s *SshManager) dialDirect(addr string, config *ssh.ClientConfig) (*ssh.Client, error) {
@@ -263,7 +283,7 @@ func (s *SshManager) dialViaJump(jumpAddr, username string, authMethods []ssh.Au
 	return jumpClient, ssh.NewClient(c, chans, reqs), nil
 }
 
-func (s *SshManager) openSession(client *ssh.Client, jumpClient *ssh.Client) (string, error) {
+func (s *SshManager) openSession(client *ssh.Client, jumpClient *ssh.Client, hostname string) (string, error) {
 	session, err := client.NewSession()
 	if err != nil {
 		client.Close()
@@ -318,6 +338,7 @@ func (s *SshManager) openSession(client *ssh.Client, jumpClient *ssh.Client) (st
 		stdin:        stdin,
 		stdout:       stdout,
 		connectionID: connID,
+		hostname:     hostname,
 	}
 
 	s.mu.Lock()
@@ -352,28 +373,65 @@ func (s *SshManager) ResizePty(connID string, rows int, cols int) error {
 func (s *SshManager) Disconnect(connID string) {
 	s.mu.Lock()
 	sb, exists := s.sessions[connID]
+	// Capture the resources to close while still holding the lock so that
+	// startTelemetry's write of sb.statSession (also guarded by s.mu) cannot
+	// race with our read below.
+	var statSess, sess *ssh.Session
+	var sftpCli *sftp.Client
+	var cli, jumpCli *ssh.Client
 	if exists {
 		delete(s.sessions, connID)
+		delete(s.thresholds, connID)
+		statSess = sb.statSession
+		sftpCli = sb.sftpClient
+		sess = sb.session
+		cli = sb.client
+		jumpCli = sb.jumpClient
 	}
 	s.mu.Unlock()
 	if !exists {
 		return
 	}
-	if sb.statSession != nil {
-		sb.statSession.Close()
+	if statSess != nil {
+		statSess.Close()
 	}
-	if sb.sftpClient != nil {
-		sb.sftpClient.Close()
+	if sftpCli != nil {
+		sftpCli.Close()
 	}
-	if sb.session != nil {
-		sb.session.Close()
+	if sess != nil {
+		sess.Close()
 	}
-	if sb.client != nil {
-		sb.client.Close()
+	if cli != nil {
+		cli.Close()
 	}
-	if sb.jumpClient != nil {
-		sb.jumpClient.Close()
+	if jumpCli != nil {
+		jumpCli.Close()
 	}
+}
+
+// GetActiveSessions returns a summary of every active SSH session. It always
+// returns a non-nil slice (empty when there are no sessions) so the frontend
+// receives a JSON array rather than null.
+func (s *SshManager) GetActiveSessions() []SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]SessionInfo, 0, len(s.sessions))
+	for _, sb := range s.sessions {
+		out = append(out, SessionInfo{
+			ConnectionID: sb.connectionID,
+			Hostname:     sb.hostname,
+		})
+	}
+	return out
+}
+
+// SetAlertThresholds stores (or replaces) the telemetry alert thresholds for a
+// connection. Percentages; a value <= 0 disables alerting for that metric.
+// Fire-and-forget from the frontend.
+func (s *SshManager) SetAlertThresholds(connectionID string, cpu, mem, disk float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.thresholds[connectionID] = &alertThresholds{cpu: cpu, mem: mem, disk: disk}
 }
 
 func (s *SshManager) WriteInput(connID string, data string) {
@@ -652,8 +710,94 @@ done
 				break
 			}
 			runtime.EventsEmit(s.ctx, "ssh:telemetry:"+sb.connectionID, line)
+			s.checkAlerts(sb, line)
 		}
 	}
+}
+
+// telemetrySample mirrors the JSON produced by the remote telemetry script.
+type telemetrySample struct {
+	CPU float64 `json:"cpu"`
+	Mem struct {
+		Used  int64 `json:"used"`
+		Total int64 `json:"total"`
+	} `json:"mem"`
+	// Disk is the root filesystem usage percentage. The remote script emits it
+	// as a bare number (e.g. 42), but a quoted "42%" is also tolerated, so it
+	// is decoded as json.RawMessage and normalised in checkAlerts.
+	Disk json.RawMessage `json:"disk"`
+}
+
+// alertBreach describes a single threshold crossing.
+type alertBreach struct {
+	metric    string
+	value     float64
+	threshold float64
+}
+
+// alertBreaches returns one entry per metric that exceeds its configured
+// threshold. It is a pure function — no locking, no I/O — so it can be
+// unit-tested directly.
+func alertBreaches(th *alertThresholds, sample telemetrySample) []alertBreach {
+	var out []alertBreach
+	if th.cpu > 0 && sample.CPU > th.cpu {
+		out = append(out, alertBreach{"cpu", sample.CPU, th.cpu})
+	}
+	if th.mem > 0 && sample.Mem.Total > 0 {
+		memPct := float64(sample.Mem.Used) / float64(sample.Mem.Total) * 100
+		if memPct > th.mem {
+			out = append(out, alertBreach{"mem", memPct, th.mem})
+		}
+	}
+	if th.disk > 0 {
+		if diskPct, ok := parseDiskPercent(sample.Disk); ok && diskPct > th.disk {
+			out = append(out, alertBreach{"disk", diskPct, th.disk})
+		}
+	}
+	return out
+}
+
+// checkAlerts parses a raw telemetry line and emits "telemetry:alert" events
+// for any metric that exceeds its configured threshold. Parse errors are
+// non-fatal: the sample is silently skipped.
+func (s *SshManager) checkAlerts(sb *SshSessionBundle, line string) {
+	var sample telemetrySample
+	if err := json.Unmarshal([]byte(line), &sample); err != nil {
+		return
+	}
+
+	s.mu.Lock()
+	th := s.thresholds[sb.connectionID]
+	s.mu.Unlock()
+	if th == nil {
+		return
+	}
+
+	for _, b := range alertBreaches(th, sample) {
+		runtime.EventsEmit(s.ctx, "telemetry:alert", map[string]any{
+			"connectionID": sb.connectionID,
+			"hostname":     sb.hostname,
+			"metric":       b.metric,
+			"value":        b.value,
+			"threshold":    b.threshold,
+		})
+	}
+}
+
+// parseDiskPercent normalises the disk field, which may arrive as a bare JSON
+// number (42), a quoted number ("42"), or a quoted percentage ("42%").
+func parseDiskPercent(raw json.RawMessage) (float64, bool) {
+	s := strings.TrimSpace(string(raw))
+	s = strings.Trim(s, `"`)
+	s = strings.TrimSuffix(s, "%")
+	if s == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
 }
 
 // ---------------------------------------------------------------------------

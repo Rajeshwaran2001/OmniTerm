@@ -1,0 +1,107 @@
+.dashboard {
+  --td-hostname-col: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  background-color: var(--surface-panel);
+  border-radius: var(--radius-md);
+}
+
+.empty {
+  padding: var(--space-24);
+  text-align: center;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  background-color: var(--surface-panel);
+  border-radius: var(--radius-md);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  background-color: var(--surface-card);
+  border-radius: var(--radius-md);
+  border-left: 3px solid transparent;
+  transition: border-color var(--duration-base) var(--easing-standard);
+}
+
+.alertWarning {
+  border-left-color: var(--warning);
+}
+
+.alertDanger {
+  border-left-color: var(--danger);
+}
+
+.statusDot {
+  flex: 0 0 auto;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-pill);
+}
+
+.connected {
+  background-color: var(--success);
+}
+
+.stale {
+  background-color: var(--text-secondary);
+}
+
+.hostname {
+  flex: 0 0 auto;
+  min-width: var(--td-hostname-col);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metrics {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  flex: 1 1 auto;
+}
+
+.metric {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.metricLabel {
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.badgeWarning {
+  color: var(--warning);
+  background-color: var(--surface-overlay);
+}
+
+.badgeDanger {
+  color: var(--danger);
+  background-color: var(--danger-muted);
+}

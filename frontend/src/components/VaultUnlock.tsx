@@ -3,7 +3,12 @@ import { Lock, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { PasswordInput } from '../ui/PasswordInput';
 import { Button } from '../ui/Button';
-import { DeriveKey } from '../../wailsjs/go/main/Vault';
+import {
+  DeriveKey,
+  KeychainAvailable,
+  KeychainLoad,
+  KeychainStore,
+} from '../../wailsjs/go/main/Vault';
 import { LoadProfiles, VaultExists } from '../../wailsjs/go/main/Database';
 import styles from './VaultUnlock.module.css';
 
@@ -11,7 +16,13 @@ interface VaultUnlockProps {
   onUnlock: () => void;
 }
 
-const STRENGTH_COLORS = ['#ef4444', '#ef4444', '#f59e0b', '#10b981', '#3b82f6'];
+const STRENGTH_COLORS = [
+  'var(--danger)', // 0
+  'var(--danger)', // 1 – Worst
+  'var(--warning)', // 2 – Fair
+  'var(--success)', // 3 – Good
+  'var(--accent)', // 4 – Secure
+] as const;
 const STRENGTH_LABELS = ['Worst', 'Worst', 'Fair', 'Good', 'Secure'];
 
 function calcStrength(pw: string): number {
@@ -24,19 +35,69 @@ function calcStrength(pw: string): number {
   return score;
 }
 
-export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element {
+export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element | null {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isSetup, setIsSetup] = useState(false);
+  const [keychainChecking, setKeychainChecking] = useState(true);
+  const [keychainAvailable, setKeychainAvailable] = useState(false);
+  const [saveToKeychain, setSaveToKeychain] = useState(false);
   const strength = calcStrength(password);
 
   useEffect(() => {
-    VaultExists()
-      .then((exists: boolean) => setIsSetup(!exists))
-      .catch(console.error);
-  }, []);
+    let cancelled = false;
+
+    const init = async (): Promise<void> => {
+      let silentUnlock = false;
+      try {
+        const exists = await VaultExists();
+        if (cancelled) return;
+        setIsSetup(!exists);
+
+        if (exists) {
+          // Unlock mode: attempt a silent keychain unlock first.
+          try {
+            const loaded = await KeychainLoad();
+            if (loaded) {
+              try {
+                await LoadProfiles();
+                if (!cancelled) {
+                  silentUnlock = true;
+                  onUnlock();
+                }
+                return;
+              } catch {
+                // Keychain entry is stale — fall through to show the modal.
+              }
+            }
+          } catch (err: unknown) {
+            console.error(err);
+          }
+
+          try {
+            const available = await KeychainAvailable();
+            if (!cancelled) setKeychainAvailable(available);
+          } catch (err: unknown) {
+            console.error(err);
+          }
+        }
+      } catch (err: unknown) {
+        console.error(err);
+      } finally {
+        // Only show the modal if we did not already unlock silently.
+        // (silentUnlock keeps the component in the null-render state so no modal flash.)
+        if (!cancelled && !silentUnlock) setKeychainChecking(false);
+      }
+    };
+
+    void init();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [onUnlock]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,11 +118,16 @@ export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element
       }
     }
 
+    const persistKeychain = (): void => {
+      if (saveToKeychain) KeychainStore().catch(console.error);
+    };
+
     setLoading(true);
     try {
       await DeriveKey(password);
       try {
         await LoadProfiles();
+        persistKeychain();
         onUnlock();
       } catch (err: unknown) {
         const msg = String(err);
@@ -71,6 +137,7 @@ export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element
           setError('Vault format has changed — please delete ~/.omniterm-vault.json to create a new vault.');
         } else {
           // File absent (new vault) or other non-fatal error.
+          persistKeychain();
           onUnlock();
         }
       }
@@ -82,6 +149,11 @@ export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element
   };
 
   const accentColor = isSetup ? 'var(--accent)' : 'var(--success)';
+
+  if (keychainChecking) {
+    // Avoid a flash of the unlock modal while a silent keychain unlock resolves.
+    return null;
+  }
 
   return (
     <Modal
@@ -110,6 +182,17 @@ export default function VaultUnlock({ onUnlock }: VaultUnlockProps): JSX.Element
           autoFocus
           required
         />
+
+        {!isSetup && keychainAvailable && (
+          <label className={styles.keychainRow}>
+            <input
+              type="checkbox"
+              checked={saveToKeychain}
+              onChange={(e) => setSaveToKeychain(e.target.checked)}
+            />
+            <span>Remember unlock (uses system keychain / biometric)</span>
+          </label>
+        )}
 
         {isSetup && password && (
           <div>

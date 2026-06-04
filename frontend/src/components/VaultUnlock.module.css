@@ -37,3 +37,13 @@
   gap: var(--space-12);
   width: 100%;
 }
+
+.keychainRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}

@@ -63,7 +63,20 @@ the relevant reviewer agent.
            `key_wrap.go` (X25519 + NaCl box) written as Phase 6 groundwork.
            `addKnownHostToFile` refactored for path-injectability; `interface{}` → `any`;
            VNC unused param removed. All security gaps from reviewer addressed.
-- UI-1..UI-4, Phases 5–8: not started.
+- Phase 5A ✅ OS keychain biometric unlock: keychain.go (KeychainAvailable/Store/Load/Clear,
+            X25519 NaCl box, go-keyring, no CGo); VaultUnlock.tsx silent-unlock flow +
+            "Remember unlock" checkbox; SettingsModal.tsx keychain section; 4 VaultUnlock
+            component tests (silent unlock, stale-entry fallthrough, setup mode guard);
+            STRENGTH_COLORS token fix. Security-reviewer APPROVED.
+- Phase 5B ✅ Telemetry dashboard: multi-host telemetry (hostname on SshSessionBundle,
+            GetActiveSessions binding), alert thresholds (SetAlertThresholds, alertBreaches
+            pure helper, telemetry:alert events), statSession race fix in Disconnect.
+            SparkLine UI primitive (hand-rolled SVG, ui/SparkLine/); TelemetryDashboard
+            component (60-sample ring buffers, stale detection, alert highlight with
+            --warning/--danger tokens, EventsOn return-value cleanup). 46 frontend tests
+            passing; all Go tests passing. Code-reviewer APPROVED.
+- Phase 5C (terminal polish): not started.
+- UI-1..UI-4, Phases 6–8: not started.
 
 ## Workflow
 Main session = tech lead: plan from the roadmap, delegate to specialist subagents, review.
