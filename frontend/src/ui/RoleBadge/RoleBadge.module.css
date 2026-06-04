@@ -1,0 +1,42 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-ui);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+/* ---- Sizes ---- */
+.sm {
+  font-size: var(--font-size-xs);
+  padding: var(--space-2) var(--space-8);
+}
+
+.md {
+  font-size: var(--font-size-sm);
+  padding: var(--space-4) var(--space-12);
+}
+
+/* ---- Roles (semantic, tokens only) ---- */
+.owner {
+  color: var(--accent);
+  background: var(--accent-muted);
+}
+
+.admin {
+  color: var(--warning);
+  background: var(--warning-muted);
+}
+
+.member {
+  color: var(--success);
+  background: var(--success-muted);
+}
+
+.readOnly {
+  color: var(--text-muted);
+  background: var(--surface-card);
+}

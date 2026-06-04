@@ -40,7 +40,9 @@
 
   /* ---- Semantic status (meaning, never decoration) ---- */
   --success: #38b36b;
+  --success-muted: rgba(56, 179, 107, 0.15);
   --warning: #d99a2b;
+  --warning-muted: rgba(217, 154, 43, 0.15);
   --danger: #e3534f;
   --danger-muted: rgba(227, 83, 79, 0.18);
   --info: #3c93e0;
@@ -132,7 +134,9 @@
   --on-accent: #ffffff;
 
   --success: #1f8f4e;
+  --success-muted: rgba(31, 143, 78, 0.14);
   --warning: #b3760f;
+  --warning-muted: rgba(179, 118, 15, 0.14);
   --danger: #c43a36;
   --danger-muted: rgba(196, 58, 54, 0.16);
   --info: #1f6fc4;
