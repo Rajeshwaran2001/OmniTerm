@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS vault_items (
+    id          TEXT NOT NULL,
+    account_id  TEXT NOT NULL REFERENCES accounts(id),
+    ciphertext  BLOB NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (id, account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_vault_items_account ON vault_items(account_id);
 `
 
 // SQLiteStore is a store.Store backed by a SQLite database file.
@@ -117,6 +125,66 @@ func (s *SQLiteStore) GetSession(ctx context.Context, token string) (store.Sessi
 func (s *SQLiteStore) DeleteSession(ctx context.Context, token string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token = ?`, token); err != nil {
 		return fmt.Errorf("sqlite delete session: %w", err)
+	}
+	return nil
+}
+
+// UpsertVaultItem inserts a vault item or replaces the existing row with the
+// same (id, account_id) primary key. Last write wins.
+func (s *SQLiteStore) UpsertVaultItem(ctx context.Context, item store.VaultItem) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT OR REPLACE INTO vault_items (id, account_id, ciphertext, updated_at)
+		 VALUES (?, ?, ?, ?)`,
+		item.ID, item.AccountID, item.Ciphertext, item.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("sqlite upsert vault item: %w", err)
+	}
+	return nil
+}
+
+// GetVaultItems returns all vault items for accountID, newest first.
+func (s *SQLiteStore) GetVaultItems(ctx context.Context, accountID string) ([]store.VaultItem, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, account_id, ciphertext, updated_at
+		 FROM vault_items WHERE account_id = ? ORDER BY updated_at DESC`, accountID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite get vault items: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var items []store.VaultItem
+	for rows.Next() {
+		var item store.VaultItem
+		if err := rows.Scan(&item.ID, &item.AccountID, &item.Ciphertext, &item.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("sqlite scan vault item: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite iterate vault items: %w", err)
+	}
+	return items, nil
+}
+
+// DeleteVaultItem removes the vault item with the given id, scoped to
+// accountID. The account_id match is an authorization check: it prevents one
+// account from deleting another's item. Returns store.ErrNotFound if no row
+// matched.
+func (s *SQLiteStore) DeleteVaultItem(ctx context.Context, id, accountID string) error {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM vault_items WHERE id = ? AND account_id = ?`, id, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("sqlite delete vault item: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("sqlite delete vault item rows affected: %w", err)
+	}
+	if n == 0 {
+		return store.ErrNotFound
 	}
 	return nil
 }

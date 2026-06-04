@@ -102,6 +102,128 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestVaultItemUpsertAndGet(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	cases := []struct {
+		name  string
+		items []store.VaultItem
+		want  []store.VaultItem // expected GetVaultItems result for "acct-1"
+	}{
+		{
+			name: "single insert",
+			items: []store.VaultItem{
+				{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("ct1"), UpdatedAt: 10},
+			},
+			want: []store.VaultItem{
+				{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("ct1"), UpdatedAt: 10},
+			},
+		},
+		{
+			name: "upsert same id updates not duplicates",
+			items: []store.VaultItem{
+				{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("ct1"), UpdatedAt: 10},
+				{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("ct1-v2"), UpdatedAt: 20},
+			},
+			want: []store.VaultItem{
+				{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("ct1-v2"), UpdatedAt: 20},
+			},
+		},
+		{
+			name: "ordered newest first",
+			items: []store.VaultItem{
+				{ID: "old", AccountID: "acct-1", Ciphertext: []byte("a"), UpdatedAt: 5},
+				{ID: "new", AccountID: "acct-1", Ciphertext: []byte("b"), UpdatedAt: 99},
+			},
+			want: []store.VaultItem{
+				{ID: "new", AccountID: "acct-1", Ciphertext: []byte("b"), UpdatedAt: 99},
+				{ID: "old", AccountID: "acct-1", Ciphertext: []byte("a"), UpdatedAt: 5},
+			},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fresh := newTestStore(t)
+			for _, it := range c.items {
+				if err := fresh.UpsertVaultItem(ctx, it); err != nil {
+					t.Fatalf("UpsertVaultItem: %v", err)
+				}
+			}
+			got, err := fresh.GetVaultItems(ctx, "acct-1")
+			if err != nil {
+				t.Fatalf("GetVaultItems: %v", err)
+			}
+			if len(got) != len(c.want) {
+				t.Fatalf("len = %d, want %d (%+v)", len(got), len(c.want), got)
+			}
+			for i := range got {
+				if got[i].ID != c.want[i].ID ||
+					string(got[i].Ciphertext) != string(c.want[i].Ciphertext) ||
+					got[i].UpdatedAt != c.want[i].UpdatedAt {
+					t.Fatalf("item[%d] = %+v, want %+v", i, got[i], c.want[i])
+				}
+			}
+		})
+	}
+	_ = st
+}
+
+func TestVaultItemScopedByAccount(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	if err := st.UpsertVaultItem(ctx, store.VaultItem{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("a"), UpdatedAt: 1}); err != nil {
+		t.Fatalf("upsert acct-1: %v", err)
+	}
+	if err := st.UpsertVaultItem(ctx, store.VaultItem{ID: "i2", AccountID: "acct-2", Ciphertext: []byte("b"), UpdatedAt: 1}); err != nil {
+		t.Fatalf("upsert acct-2: %v", err)
+	}
+
+	got, err := st.GetVaultItems(ctx, "acct-1")
+	if err != nil {
+		t.Fatalf("GetVaultItems: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "i1" {
+		t.Fatalf("acct-1 items = %+v, want only i1", got)
+	}
+}
+
+func TestDeleteVaultItem(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := newTestStore(t)
+
+	if err := st.UpsertVaultItem(ctx, store.VaultItem{ID: "i1", AccountID: "acct-1", Ciphertext: []byte("a"), UpdatedAt: 1}); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+
+	// Deleting under the wrong account must not remove the row and must report
+	// not-found (authorization boundary).
+	if err := st.DeleteVaultItem(ctx, "i1", "acct-2"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("wrong-account delete err = %v, want ErrNotFound", err)
+	}
+	if got, _ := st.GetVaultItems(ctx, "acct-1"); len(got) != 1 {
+		t.Fatalf("item removed by wrong account; got %+v", got)
+	}
+
+	// Correct account deletes successfully.
+	if err := st.DeleteVaultItem(ctx, "i1", "acct-1"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if got, _ := st.GetVaultItems(ctx, "acct-1"); len(got) != 0 {
+		t.Fatalf("item not deleted; got %+v", got)
+	}
+
+	// Deleting a non-existent item reports not-found.
+	if err := st.DeleteVaultItem(ctx, "ghost", "acct-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing delete err = %v, want ErrNotFound", err)
+	}
+}
+
 func TestExpiredSessionNotReturned(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

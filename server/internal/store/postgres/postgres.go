@@ -51,6 +51,21 @@ func (s *PostgresStore) DeleteSession(ctx context.Context, token string) error {
 	return ErrNotImplemented
 }
 
+// UpsertVaultItem is not implemented.
+func (s *PostgresStore) UpsertVaultItem(ctx context.Context, item store.VaultItem) error {
+	return ErrNotImplemented
+}
+
+// GetVaultItems is not implemented.
+func (s *PostgresStore) GetVaultItems(ctx context.Context, accountID string) ([]store.VaultItem, error) {
+	return nil, ErrNotImplemented
+}
+
+// DeleteVaultItem is not implemented.
+func (s *PostgresStore) DeleteVaultItem(ctx context.Context, id, accountID string) error {
+	return ErrNotImplemented
+}
+
 // Close is not implemented.
 func (s *PostgresStore) Close() error {
 	return ErrNotImplemented

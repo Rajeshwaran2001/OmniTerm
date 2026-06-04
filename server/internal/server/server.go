@@ -44,6 +44,15 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/auth/register", s.handleRegister)
 	r.Post("/auth/login", s.handleLogin)
 
+	// Authenticated sync routes. RequireAuth injects the account ID into the
+	// request context; the handlers scope every store call to it.
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireAuth(s.store))
+		r.Post("/sync/push", s.handleSyncPush)
+		r.Get("/sync/pull", s.handleSyncPull)
+		r.Delete("/sync/items/{id}", s.handleSyncDelete)
+	})
+
 	return r
 }
 

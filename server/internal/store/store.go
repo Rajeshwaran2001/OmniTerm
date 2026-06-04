@@ -31,6 +31,16 @@ type Session struct {
 	ExpiresAt int64 // unix seconds
 }
 
+// VaultItem is an opaque encrypted blob identified by a client-assigned UUID.
+// The server never decrypts it; Ciphertext is base64-encoded client-side
+// AES-256-GCM ciphertext that only the account holder can decrypt.
+type VaultItem struct {
+	ID         string // client-assigned UUID; stable across updates
+	AccountID  string
+	Ciphertext []byte // raw bytes; stored as BLOB
+	UpdatedAt  int64  // unix seconds; last-write-wins conflict resolution
+}
+
 // Store is the persistence interface. Both Postgres and SQLite implement it.
 type Store interface {
 	// Accounts
@@ -41,6 +51,11 @@ type Store interface {
 	CreateSession(ctx context.Context, s Session) error
 	GetSession(ctx context.Context, token string) (Session, error)
 	DeleteSession(ctx context.Context, token string) error
+
+	// VaultItems
+	UpsertVaultItem(ctx context.Context, item VaultItem) error
+	GetVaultItems(ctx context.Context, accountID string) ([]VaultItem, error)
+	DeleteVaultItem(ctx context.Context, id, accountID string) error
 
 	// Housekeeping
 	Close() error
