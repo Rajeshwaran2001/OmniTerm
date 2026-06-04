@@ -8,7 +8,7 @@ OmniTerm is a local-first, open-source remote-access workbench for sysadmins, De
 
 ## Status
 
-Active development toward v1.0. Core security hardening (Phases 1–6) is complete. See **Security status** below.
+Active development toward v1.0. Security hardening (Phases 1–6) and team vaults/RBAC/audit (Phase 7) are complete. See **Security status** below.
 
 ## Features today
 
@@ -20,6 +20,7 @@ Active development toward v1.0. Core security hardening (Phases 1–6) is comple
 - **Network tools:** subnet scanner and port-range scanner.
 - **Encrypted local vault:** AES-256-GCM with Argon2id KDF, OS-keychain biometric unlock, auto-lock.
 - **Zero-knowledge sync:** optional self-hosted or managed server (`docker-compose up`); encrypted vault items pushed/pulled over HTTPS; server stores only ciphertext.
+- **Team vaults & RBAC:** teams with owner/admin/member/read-only roles; per-member content-key wrapping (X25519/NaCl box, client-side only); metadata-only audit log. Web admin UI deferred to Phase 8.
 - **Themed UI:** light/dark themes, configurable accent, command palette (⌘K), IBM Plex Sans + JetBrains Mono.
 
 ## Security status
@@ -35,7 +36,10 @@ Honest by design (see [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md) and [SECU
 | Key zeroed on lock | ✅ | Master key cleared from memory on vault lock. |
 | OS-keychain biometric unlock | ✅ | Touch ID / Windows Hello / libsecret via NaCl-wrapped key. |
 | Zero-knowledge sync server | ✅ | Auth-key/enc-key split (§6.2); server stores only ciphertext; timing-oracle fix shipped. |
-| Team vaults / RBAC | 🔲 | Phase 7 — planned. |
+| Team vaults / RBAC | ✅ | owner/admin/member/read-only; per-member content-key wrapping client-side. |
+| Metadata audit log | ✅ | auth, vault access, membership changes; team-scoped; no session content. |
+| Team vault key rotation | 🔲 | Version bumping and staleness detection shipped; full re-wrap on revocation is Phase 8. |
+| Web admin UI | 🔲 | Phase 8 — deferred. |
 | Hardware key (FIDO2/YubiKey) | 🔲 | Phase 5 stretch — planned. |
 
 ## Tech stack

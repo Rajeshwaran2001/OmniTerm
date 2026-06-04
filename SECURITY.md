@@ -32,6 +32,16 @@ Summarized from [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md).
 - **Memory scraping by malware** → minimize plaintext-secret lifetime; zero key buffers on lock; never log secrets.
 - **Curious local user** → vault locked by default; auto-lock on idle.
 
+**In scope — team vaults and RBAC (Phase 7, shipped)**
+
+- Each team vault has a random symmetric **content key** (32 bytes, `crypto/rand`). This key is the actual encryption key for team vault items.
+- When a member joins, the inviting client wraps the content key to the invitee's X25519 public key using NaCl box (`golang.org/x/crypto/nacl/box` with an ephemeral keypair): `WrapKey(recipientPub, contentKey)`. **The server never holds the content key unwrapped** — it only stores the per-member opaque wrapped-key blob.
+- The server verifies that the `public_key` submitted when adding a member matches the key the invitee registered on their account (`POST /accounts/public-key`), preventing an admin from substituting an attacker-controlled key.
+- RBAC (owner/admin/member/read-only) is enforced server-side on visibility and actions using a strict rank check (`rank[target] < rank[actor]`). Decryptability is enforced cryptographically — a member can only decrypt content their wrapped key was issued for.
+- **Revocation:** removing a member bumps `content_key_version` on every team vault. The client detects staleness on the next access (cached key evicted when server version > cached version). **Known gap:** the client does not yet generate a new content key and re-wrap to remaining members — see Known weak spots below.
+- The audit log records metadata events only (sign-in, vault access, membership changes, role changes) — never session content or plaintext credentials.
+- **Web admin UI** for teams is deferred to Phase 8. Team management is currently done through the desktop client's Teams sidebar.
+
 **In scope — zero-knowledge sync server (Phase 6, shipped)**
 
 - A compromised or malicious server operator (including the maintainers, if running the managed service) must **not** be able to read any user's vault. The server stores only ciphertext; all encryption/decryption happens client-side; the master secret never leaves the device.
@@ -62,5 +72,5 @@ The desktop app is considered safe for sensitive credentials. The sync server is
 - **Vault encryption:** AES-256-GCM; GCM key derived from Argon2id output; fresh random nonce per write; versioned JSON envelope.
 - **Sync auth-key derivation:** Argon2id with domain-separated input (`"omniterm-auth:" + password`) and an independent 16-byte random salt stored in `~/.omniterm-sync.json`; time=3, mem=64 MiB, threads=4.
 - **Server-side auth-key hashing:** Argon2id, time=2, mem=32 MiB, threads=1; per-account random salt. Timing-safe comparison with `crypto/subtle.ConstantTimeCompare`; timing-equalized unknown-email path.
-- **Key wrapping (Phase 6 groundwork):** X25519 + NaCl box for content-key wrapping (used in Phase 7 team vaults).
+- **Team content-key wrapping (Phase 7):** ephemeral X25519 keypair + NaCl box (`WrapKey`/`UnwrapKey`). Wire format: `[ephemeralPub(32)] [nonce(24)] [box.Seal(contentKey)]`. The server stores the wrapped blob per member and never holds the unwrapped content key. Members derive their X25519 keypair from the Ed25519 identity seed (libsodium/Signal convention; seed reuse audited as safe for this construction).
 - **OS keychain:** X25519 NaCl box wraps the vault master key before storing in the OS keychain; biometric gate enforced by the OS.

@@ -403,8 +403,8 @@ Legend: ✅ have · 🟡 partial / planned · ❌ missing
 | Cloud sync (zero-knowledge) | ✅ | ✅ | ✅ | ✅ |
 | Self-hostable sync server | ✅ | ✅ | ❌ | 🟡 (own server) |
 | Live telemetry dashboard | ✅ basic | ✅ rich (Phase 5) | ❌ | 🟡 |
-| Team vaults / RBAC | ❌ | ✅ (Phase 7) | ✅ | ✅ |
-| Audit log | ❌ | ✅ (Phase 7) | ✅ | ✅ |
+| Team vaults / RBAC | ✅ | ✅ | ✅ | ✅ |
+| Audit log | ✅ | ✅ | ✅ | ✅ |
 | Managed subscription service | ❌ | ✅ (Phase 8) | ✅ | ✅ |
 | Open source | — | ✅ (open core) | ❌ | ❌ |
 | Free local app, no account needed | ✅ | ✅ | partial | partial |
