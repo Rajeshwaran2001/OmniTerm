@@ -91,7 +91,16 @@ the relevant reviewer agent.
             auth: auth_key split (§6.2), server-side Argon2id re-hash, timing-safe
             unknown-email path (dummy Argon2id work). docker-compose + Dockerfile.
             Security-reviewer APPROVED after H-1 timing-oracle fix.
-- UI-1..UI-4, Phases 7–8: not started.
+- UI pending items ✅ (2026-06-04):
+  - TransferQueue component (EventsOn, ProgressBar, Dismiss, Clear completed;
+    replaces inline SftpBrowser queue; 8 tests). Code-reviewer APPROVED.
+  - Command Palette (⌘K/Ctrl+K, glass overlay, fuzzy filter, ranked results,
+    keyboard nav, aria; mounted in App.tsx; --overlay-scrim token added;
+    8 tests). Code-reviewer APPROVED.
+  - Batch stories/tests: all 11 components now have co-located stories;
+    KeychainView, TunnelsPanel, SftpBrowser, SettingsModal also have tests.
+    96 frontend tests passing. Code-reviewer APPROVED.
+- UI-1..UI-4 formal phases, Phases 7–8: not started.
 
 ## Workflow
 Main session = tech lead: plan from the roadmap, delegate to specialist subagents, review.
