@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
+import type { ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import SystemMonitorBar from './SystemMonitorBar';
+import { TerminalToolbar } from './TerminalToolbar';
 
 // Import Wails runtime for events
 import { EventsOn } from '../../wailsjs/runtime/runtime';
@@ -12,13 +14,40 @@ import { WriteInput, ResizePty } from '../../wailsjs/go/main/SshManager';
 interface TerminalTabProps {
   connID: string;
   isActive: boolean;
+  fontSize: number;
+  theme?: ITheme;
+  isBroadcasting: boolean;
+  allConnectedIDs: string[];
+  onFontSizeChange: (delta: -1 | 1) => void;
+  onBroadcastToggle: () => void;
+  onThemeImport: (theme: ITheme) => void;
+  onThemeError: (msg: string) => void;
   onDisconnect?: () => void;
 }
 
-export default function TerminalTab({ connID, isActive, onDisconnect }: TerminalTabProps) {
+export default function TerminalTab({
+  connID,
+  isActive,
+  fontSize,
+  theme,
+  isBroadcasting,
+  allConnectedIDs,
+  onFontSizeChange,
+  onBroadcastToggle,
+  onThemeImport,
+  onThemeError,
+  onDisconnect,
+}: TerminalTabProps): JSX.Element {
   const terminalRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+
+  // Refs let the stable onData handler read the latest broadcast state without
+  // re-subscribing (the setup effect depends on connID only).
+  const isBroadcastingRef = useRef<boolean>(isBroadcasting);
+  isBroadcastingRef.current = isBroadcasting;
+  const allConnectedIDsRef = useRef<string[]>(allConnectedIDs);
+  allConnectedIDsRef.current = allConnectedIDs;
 
   useEffect(() => {
     if (!terminalRef.current) return;
@@ -31,8 +60,8 @@ export default function TerminalTab({ connID, isActive, onDisconnect }: Terminal
     const term = new Terminal({
       cursorBlink: true,
       fontFamily: monoFont || 'monospace',
-      fontSize: 14,
-      theme: {
+      fontSize,
+      theme: theme ?? {
         background: 'transparent',
         foreground,
         cursor,
@@ -60,6 +89,9 @@ export default function TerminalTab({ connID, isActive, onDisconnect }: Terminal
     // Send keystrokes to Backend SSH Manager
     const onDataDisposable = term.onData((data) => {
       WriteInput(connID, data).catch(console.error);
+      if (isBroadcastingRef.current) {
+        allConnectedIDsRef.current.forEach((id) => WriteInput(id, data).catch(console.error));
+      }
     });
 
     // Listen to Backend SSH output
@@ -91,7 +123,8 @@ export default function TerminalTab({ connID, isActive, onDisconnect }: Terminal
       resizeObserver.disconnect();
       term.dispose();
     };
-  }, [connID]); // DO NOT add onDisconnect to dependency array or it loops
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connID]); // DO NOT add onDisconnect/fontSize/theme here — initial values only; live updates via effects below
 
   // When tab becomes active, trigger a refit so xterm renders correctly from background
   useEffect(() => {
@@ -103,8 +136,31 @@ export default function TerminalTab({ connID, isActive, onDisconnect }: Terminal
     }
   }, [isActive]);
 
+  // Apply live font-size changes and refit.
+  useEffect(() => {
+    if (xtermRef.current) {
+      xtermRef.current.options.fontSize = fontSize;
+      fitAddonRef.current?.fit();
+    }
+  }, [fontSize]);
+
+  // Apply live theme changes.
+  useEffect(() => {
+    if (xtermRef.current && theme) {
+      xtermRef.current.options.theme = theme;
+    }
+  }, [theme]);
+
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--surface-terminal)' }}>
+      <TerminalToolbar
+        fontSize={fontSize}
+        onFontSizeChange={onFontSizeChange}
+        isBroadcasting={isBroadcasting}
+        onBroadcastToggle={onBroadcastToggle}
+        onThemeImport={onThemeImport}
+        onThemeError={onThemeError}
+      />
       <div style={{ flex: 1, padding: 'var(--space-8)', overflow: 'hidden' }} ref={terminalRef} />
       <SystemMonitorBar connID={connID} />
     </div>

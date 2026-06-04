@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Terminal, Monitor, X, Play, Plus } from 'lucide-react';
+import type { ITheme } from '@xterm/xterm';
+import { Terminal, Monitor, X, Play, Plus, ChevronDown } from 'lucide-react';
 import TerminalTab from './TerminalTab';
 import SftpBrowser from './SftpBrowser';
 import { TunnelsPanel } from './TunnelsPanel';
+import { TelemetryDashboard, type TelemetrySession } from './TelemetryDashboard';
 import { HostKeyPrompt, type HostKeyInfo } from './HostKeyPrompt';
 import { Input } from '../ui/Input';
 import { PasswordInput } from '../ui/PasswordInput';
@@ -29,9 +31,13 @@ export interface TabSession {
   port?: string;
   user?: string;
   pass?: string;
+  fontSize: number;
 }
 
 const UNKNOWN_HOST_PREFIX = 'UNKNOWN_HOST:';
+const DEFAULT_FONT_SIZE = 14;
+const FONT_SIZE_MIN = 8;
+const FONT_SIZE_MAX = 28;
 
 function parseUnknownHost(
   errStr: string,
@@ -51,14 +57,31 @@ function parseUnknownHost(
 
 export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX.Element {
   const [tabs, setTabs] = useState<TabSession[]>([
-    { id: 'quick', type: 'QUICK', title: 'New Connection', connected: false, connecting: false, host: '127.0.0.1', port: '22', user: 'root', pass: '' },
+    { id: 'quick', type: 'QUICK', title: 'New Connection', connected: false, connecting: false, host: '127.0.0.1', port: '22', user: 'root', pass: '', fontSize: DEFAULT_FONT_SIZE },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('quick');
   const [hostKeyInfo, setHostKeyInfo] = useState<HostKeyInfo | null>(null);
+  const [isDashboardOpen, setIsDashboardOpen] = useState<boolean>(false);
+  const [termTheme, setTermTheme] = useState<ITheme | null>(null);
+  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
 
   const setTabField = (id: string, updates: Partial<TabSession>) => {
     setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
   };
+
+  const handleFontSizeChange = (id: string, delta: -1 | 1): void => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? { ...t, fontSize: Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, t.fontSize + delta)) }
+          : t,
+      ),
+    );
+  };
+
+  const handleBroadcastToggle = (): void => setIsBroadcasting((prev) => !prev);
+  const handleThemeImport = (theme: ITheme): void => setTermTheme(theme);
+  const handleThemeError = (msg: string): void => console.error('Theme import failed:', msg);
 
   const doConnect = async (
     tabId: string,
@@ -120,7 +143,7 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     const tempId = `temp-${Date.now()}`;
     setTabs((prev) => [
       ...prev,
-      { id: tempId, type: 'SSH', profile: pendingProfile, title: 'Connecting…', connected: false, connecting: true },
+      { id: tempId, type: 'SSH', profile: pendingProfile, title: 'Connecting…', connected: false, connecting: true, fontSize: DEFAULT_FONT_SIZE },
     ]);
     setActiveTabId(tempId);
 
@@ -184,7 +207,7 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
           filtered.push({
             id: freshId, type: 'QUICK', title: 'New Connection',
             connected: false, connecting: false,
-            host: '127.0.0.1', port: '22', user: 'root', pass: '',
+            host: '127.0.0.1', port: '22', user: 'root', pass: '', fontSize: DEFAULT_FONT_SIZE,
           });
           setActiveTabId(freshId);
         }
@@ -197,7 +220,7 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     const freshId = `quick-${Date.now()}`;
     setTabs((prev) => [
       ...prev,
-      { id: freshId, type: 'QUICK', title: 'New Connection', connected: false, connecting: false, host: '127.0.0.1', port: '22', user: 'root', pass: '' },
+      { id: freshId, type: 'QUICK', title: 'New Connection', connected: false, connecting: false, host: '127.0.0.1', port: '22', user: 'root', pass: '', fontSize: DEFAULT_FONT_SIZE },
     ]);
     setActiveTabId(freshId);
   };
@@ -229,6 +252,10 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     maxWidth: 220,
   });
 
+  const activeSessions: TelemetrySession[] = tabs
+    .filter((t) => t.connected)
+    .map((t) => ({ connID: t.id, hostname: t.host ?? t.title }));
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Tab bar */}
@@ -254,6 +281,29 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
           <Plus size={18} />
         </div>
       </div>
+
+      {activeSessions.length > 0 && (
+        <div style={{ borderBottom: '1px solid var(--border-subtle)', backgroundColor: 'var(--surface-card)' }}>
+          <button
+            onClick={() => setIsDashboardOpen((o) => !o)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 'var(--space-4)',
+              width: '100%', padding: 'var(--space-4) var(--space-12)',
+              background: 'none', border: 'none', cursor: 'pointer',
+              color: 'var(--text-secondary)', fontSize: 'var(--font-size-xs)',
+              fontFamily: 'var(--font-ui)',
+            }}
+            aria-expanded={isDashboardOpen}
+          >
+            <ChevronDown
+              size={12}
+              style={{ transition: 'transform var(--duration-base)', transform: isDashboardOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}
+            />
+            Telemetry
+          </button>
+          {isDashboardOpen && <TelemetryDashboard sessions={activeSessions} />}
+        </div>
+      )}
 
       {/* Tab content */}
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
@@ -360,6 +410,16 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
                   <TerminalTab
                     connID={t.id}
                     isActive={activeTabId === t.id}
+                    fontSize={t.fontSize}
+                    theme={termTheme ?? undefined}
+                    isBroadcasting={isBroadcasting}
+                    allConnectedIDs={tabs
+                      .filter((other) => other.connected && other.id !== t.id)
+                      .map((other) => other.id)}
+                    onFontSizeChange={(delta) => handleFontSizeChange(t.id, delta)}
+                    onBroadcastToggle={handleBroadcastToggle}
+                    onThemeImport={handleThemeImport}
+                    onThemeError={handleThemeError}
                     onDisconnect={() => handleDisconnect(t.id, { stopPropagation: () => {} } as React.MouseEvent)}
                   />
                 </div>

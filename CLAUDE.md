@@ -75,7 +75,12 @@ the relevant reviewer agent.
             component (60-sample ring buffers, stale detection, alert highlight with
             --warning/--danger tokens, EventsOn return-value cleanup). 46 frontend tests
             passing; all Go tests passing. Code-reviewer APPROVED.
-- Phase 5C (terminal polish): not started.
+- Phase 5C ✅ Terminal polish: TelemetryDashboard wired into Tabs.tsx (collapsible panel,
+            chevron toggle, renders only when connected sessions exist). TerminalToolbar
+            component (font-size +/- clamp 8–28, broadcast toggle with isBroadcastingRef,
+            theme import button). lib/termThemes.ts parses .itermcolors (DOMParser, RGB
+            0–1 → #rrggbb with zero-padding) and base16 JSON → xterm ITheme. Theme/font
+            applied live via terminal.options. 58 frontend tests passing. Code-reviewer APPROVED.
 - UI-1..UI-4, Phases 6–8: not started.
 
 ## Workflow
