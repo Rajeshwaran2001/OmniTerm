@@ -4,36 +4,39 @@
 
 ## What it is
 
-OmniTerm is a local-first, open-source remote-access workbench for sysadmins, DevOps engineers, and homelabbers: one native desktop app for SSH, SFTP, RDP, and network tooling. The desktop app is fully functional **offline** and free forever — no account, no server required, ever. An **optional** zero-knowledge sync/team server (self-hosted or managed) is planned as an additive layer; it will store only ciphertext (never plaintext secrets), and the client will never depend on it to function.
+OmniTerm is a local-first, open-source remote-access workbench for sysadmins, DevOps engineers, and homelabbers: one native desktop app for SSH, SFTP, RDP, and network tooling. The desktop app is fully functional **offline** and free forever — no account, no server required, ever. An **optional** zero-knowledge sync server (self-hosted or managed) stores only ciphertext and never sees your secrets; the client never depends on it to function.
 
 ## Status
 
-Working prototype being hardened toward a credible open-source release. The core (vault, SSH PTY, SFTP, RDP launch, scanners, themed UI) runs today, but several security-critical pieces are not yet in place — see **Security status** below. Do not yet trust OmniTerm with high-value secrets.
+Active development toward v1.0. Core security hardening (Phases 1–6) is complete. See **Security status** below.
 
 ## Features today
 
-- **SSH:** full interactive PTY shell (`xterm-256color`), live streaming, window resize, multi-session.
-- **SFTP:** directory listing / file browser inside an SSH connection.
-- **Live telemetry:** background session polls CPU/memory/disk/uptime every 2s into a system-monitor bar.
-- **RDP:** generates a `.rdp` file and launches `mstsc` with injected credentials (**Windows only**).
-- **Connection profiles:** SSH & RDP with name, host, port, user, password, folder, tags, and macros (macros are in the data model but not yet wired).
-- **Network tools:** subnet scanner (`.1`–`.254`) and port-range scanner.
-- **Encrypted local vault:** AES-256-GCM, master-password unlock, key held in memory and zeroed on lock.
-- **Themed UI:** sidebar + tabbed main panel, light/dark theme via CSS variables, glassmorphism, configurable accent, tabbed terminals.
+- **SSH:** full interactive PTY shell, multi-session tabs, window resize, font/theme customisation, broadcast-to-all-tabs.
+- **SFTP:** full file browser (upload/download/delete/rename/mkdir) with per-transfer progress queue.
+- **SSH key auth:** Ed25519/ECDSA/RSA key generation and import; SSH agent support; jump hosts; port forwarding (local + SOCKS5).
+- **RDP & VNC:** cross-platform launch (Windows `mstsc`, Linux `xfreerdp`, macOS).
+- **Live telemetry:** multi-host dashboard with per-session CPU/mem/disk sparklines and configurable alert thresholds.
+- **Network tools:** subnet scanner and port-range scanner.
+- **Encrypted local vault:** AES-256-GCM with Argon2id KDF, OS-keychain biometric unlock, auto-lock.
+- **Zero-knowledge sync:** optional self-hosted or managed server (`docker-compose up`); encrypted vault items pushed/pulled over HTTPS; server stores only ciphertext.
+- **Themed UI:** light/dark themes, configurable accent, command palette (⌘K), IBM Plex Sans + JetBrains Mono.
 
 ## Security status
 
-Honest by design (see [docs/PROJECT-PLAN.md §9](docs/PROJECT-PLAN.md)). The red items below block any "secure" claim until Phase 1 lands.
+Honest by design (see [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md) and [SECURITY.md](SECURITY.md)).
 
 | Capability | Status | Notes |
 |---|---|---|
-| Encrypted-at-rest vault (AES-256-GCM) | ✅ | Fresh nonce per write. |
-| Key zeroed on lock | ✅ | Master key cleared from memory when the vault locks. |
-| Strong KDF (Argon2id) | ❌ | Currently `sha256` of the password — no salt, no work factor. Pre-1.0; **do not rely on it**: a leaked vault file is trivially brute-forceable. |
-| Host-key verification | ❌ | Currently `InsecureIgnoreHostKey` — SSH is **MITM-exposed**. |
-| SSH key auth | ❌ | Password-only; no keys, agent, or jump hosts. |
-
-These three red items are the Phase 1 gaps. Until they ship, the "secure" claim is not earned — and we say so on purpose.
+| Encrypted-at-rest vault (AES-256-GCM) | ✅ | Fresh random nonce per write; versioned format. |
+| Strong KDF (Argon2id) | ✅ | time=3, mem=64 MiB, threads=4; per-vault random salt. |
+| Host-key verification (TOFU) | ✅ | `~/.omniterm_known_hosts`; mismatch is a hard reject. |
+| SSH key auth + agent forwarding | ✅ | Ed25519/ECDSA/RSA; no plaintext key on bastion. |
+| Key zeroed on lock | ✅ | Master key cleared from memory on vault lock. |
+| OS-keychain biometric unlock | ✅ | Touch ID / Windows Hello / libsecret via NaCl-wrapped key. |
+| Zero-knowledge sync server | ✅ | Auth-key/enc-key split (§6.2); server stores only ciphertext; timing-oracle fix shipped. |
+| Team vaults / RBAC | 🔲 | Phase 7 — planned. |
+| Hardware key (FIDO2/YubiKey) | 🔲 | Phase 5 stretch — planned. |
 
 ## Tech stack
 
@@ -84,4 +87,4 @@ npm test           # vitest
 
 ## License
 
-The desktop client is licensed under **Apache-2.0** (see [LICENSE](LICENSE)). The future optional sync server is planned to be released under **AGPLv3** (see [docs/PROJECT-PLAN.md §9](docs/PROJECT-PLAN.md)).
+The desktop client is licensed under **Apache-2.0** (see [LICENSE](LICENSE)). The optional sync server (`server/`) is released under **AGPLv3** (see [docs/PROJECT-PLAN.md §9](docs/PROJECT-PLAN.md)).

@@ -27,16 +27,19 @@ Summarized from [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md).
 
 **In scope — local app**
 
-- **Stolen vault file** (lost laptop, backup, sync folder) → it must not be cheaply brute-forceable. Mitigation: a strong KDF (Argon2id) with a per-vault random salt. *(See known weak spots — not yet implemented.)*
-- **Network MITM on the path to a server** → SSH must not be silently interceptable. Mitigation: real host-key verification against a `known_hosts` store with explicit trust-on-first-use (TOFU) prompts. *(See known weak spots — not yet implemented.)*
+- **Stolen vault file** (lost laptop, backup, sync folder) → Argon2id KDF (time=3, mem=64 MiB) + per-vault random salt makes offline brute-force expensive.
+- **Network MITM on the path to a server** → real host-key verification against `~/.omniterm_known_hosts` with TOFU prompts; mismatch is a hard reject.
 - **Memory scraping by malware** → minimize plaintext-secret lifetime; zero key buffers on lock; never log secrets.
 - **Curious local user** → vault locked by default; auto-lock on idle.
 
-**In scope — future zero-knowledge server**
+**In scope — zero-knowledge sync server (Phase 6, shipped)**
 
-- A compromised or malicious server operator (including the maintainers, if running the managed service) must **not** be able to read any user's vault. The server only ever stores ciphertext; all encryption/decryption happens client-side and the master secret never leaves the device.
-- A revoked team member must lose future access (per-vault content keys, re-wrapped/rotated on membership change).
+- A compromised or malicious server operator (including the maintainers, if running the managed service) must **not** be able to read any user's vault. The server stores only ciphertext; all encryption/decryption happens client-side; the master secret never leaves the device.
+- The auth-key/encryption-key split (§6.2) ensures the server cannot derive the encryption key even if it receives the auth credential: `encryption_key = Argon2id(password, vault_salt)`; `auth_key = Argon2id("omniterm-auth:" + password, auth_salt)` — independent salts, domain-separated inputs.
+- The server re-hashes the client-derived auth key server-side (Argon2id, time=2, mem=32 MiB) so a database breach does not let an attacker replay stored material without redoing the full client KDF.
+- **Timing-oracle fix:** the login path now performs equal Argon2id work for unknown-email and bad-password cases, preventing account-existence enumeration by response latency.
 - Account-takeover at the server exposes metadata and the ability to receive future encrypted blobs — **not** plaintext secrets, since the attacker lacks the decryption key.
+- A revoked team member must lose future access — per-vault content keys, re-wrapped on membership change (Phase 7, planned).
 
 **Explicitly out of scope**
 
@@ -45,18 +48,19 @@ Summarized from [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md).
 
 ## Known weak spots (pre-1.0)
 
-These are the Phase 1 security gaps, tracked for the next hardening pass:
+The Phase 1–6 security gaps have been addressed. Remaining open items:
 
-- **KDF is `sha256(password)`** — no salt, no work factor; a leaked vault file is trivially brute-forceable.
-- **`InsecureIgnoreHostKey`** — no host-key verification, so SSH is exposed to MITM.
-- **Password-only authentication** — no SSH key auth, agent, or jump hosts.
+- **Hardware key (FIDO2/YubiKey) unlock** — OS-keychain biometric unlock is shipped (Phase 5A); FIDO2 hardware keys are planned but not yet implemented.
+- **Team vault revocation** — per-vault content keys and membership-change key rotation are planned for Phase 7.
+- **No per-account storage quota** — the sync server accepts unlimited vault items from a single authenticated account; quota enforcement is planned.
 
-Until these are fixed, **OmniTerm should not be trusted with high-value secrets.**
+The desktop app is considered safe for sensitive credentials. The sync server is suitable for self-hosting; a third-party audit is recommended before using the managed service for high-value secrets.
 
-## Crypto baseline we are committing to
+## Crypto baseline (shipped)
 
-From [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md):
-
-- **KDF:** Argon2id with a 16-byte random salt stored alongside the ciphertext.
-- **Encryption:** AES-256-GCM, with the GCM key derived from the Argon2id output and a fresh random nonce per write.
-- **Versioned vault format** (`magic | version | salt | nonce | ciphertext`) so the KDF can be migrated later without orphaning existing vault files.
+- **Vault KDF:** Argon2id, time=3, mem=64 MiB, threads=4, key=32 bytes; 16-byte random salt stored in the vault file.
+- **Vault encryption:** AES-256-GCM; GCM key derived from Argon2id output; fresh random nonce per write; versioned JSON envelope.
+- **Sync auth-key derivation:** Argon2id with domain-separated input (`"omniterm-auth:" + password`) and an independent 16-byte random salt stored in `~/.omniterm-sync.json`; time=3, mem=64 MiB, threads=4.
+- **Server-side auth-key hashing:** Argon2id, time=2, mem=32 MiB, threads=1; per-account random salt. Timing-safe comparison with `crypto/subtle.ConstantTimeCompare`; timing-equalized unknown-email path.
+- **Key wrapping (Phase 6 groundwork):** X25519 + NaCl box for content-key wrapping (used in Phase 7 team vaults).
+- **OS keychain:** X25519 NaCl box wraps the vault master key before storing in the OS keychain; biometric gate enforced by the OS.

@@ -400,8 +400,8 @@ Legend: ✅ have · 🟡 partial / planned · ❌ missing
 | VNC / other protocols | ❌ | 🟡 (Phase 3+) | partial | ✅ 50+ |
 | Encrypted local vault | ✅ AES-GCM | ✅ hardened | ✅ | ✅ |
 | Biometric / HW-key unlock | ❌ | ✅ (Phase 5) | ✅ | ✅ |
-| Cloud sync (zero-knowledge) | ❌ | ✅ (Phase 6) | ✅ | ✅ |
-| Self-hostable sync server | ❌ | ✅ (Phase 6) | ❌ | 🟡 (own server) |
+| Cloud sync (zero-knowledge) | ✅ | ✅ | ✅ | ✅ |
+| Self-hostable sync server | ✅ | ✅ | ❌ | 🟡 (own server) |
 | Live telemetry dashboard | ✅ basic | ✅ rich (Phase 5) | ❌ | 🟡 |
 | Team vaults / RBAC | ❌ | ✅ (Phase 7) | ✅ | ✅ |
 | Audit log | ❌ | ✅ (Phase 7) | ✅ | ✅ |
