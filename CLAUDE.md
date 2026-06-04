@@ -120,7 +120,35 @@ the relevant reviewer agent.
             removal/demotion → 409. Audit events metadata-only.
             Security-reviewer APPROVED after H-1 (peer-demotion) + H-2
             (FK enforcement / phantom public-key injection) fixes.
-- UI-1..UI-4 formal phases, Phase 8: not started.
+- UI pending items ✅ (2026-06-04):
+  - TransferQueue component (EventsOn, ProgressBar, Dismiss, Clear completed;
+    replaces inline SftpBrowser queue; 8 tests). Code-reviewer APPROVED.
+  - Command Palette (⌘K/Ctrl+K, glass overlay, fuzzy filter, ranked results,
+    keyboard nav, aria; mounted in App.tsx; --overlay-scrim token added;
+    8 tests). Code-reviewer APPROVED.
+  - Batch stories/tests: all 11 components now have co-located stories;
+    KeychainView, TunnelsPanel, SftpBrowser, SettingsModal also have tests.
+    96 frontend tests passing. Code-reviewer APPROVED.
+- Phase 7 ✅ Team vaults, RBAC, audit — server + client + UI:
+            Server (Phase 7 base): Chi routes /teams, /teams/:id/members,
+            /teams/:id/vaults, /teams/:id/audit. RBAC (owner/admin/member/
+            read-only, strict rank). AuditEvent metadata-only. SQLite FK
+            enforcement. Security-reviewer APPROVED (H-1 peer-demotion fix,
+            H-2 FK enforcement fix).
+            Client Part A (team_manager.go): Wails-bound TeamManager.
+            identityX25519 from Ed25519 seed. InviteMember: lookup + WrapKey
+            client-side. GET /accounts/me for identity. AddTeamMember upsert
+            for re-wrap path. Content keys zeroed on eviction/lock.
+            Security-reviewer APPROVED (M-1 upsert, M-2 /me, L-1/L-2 zero).
+            UI Part B: RoleBadge primitive, MemberList (canManage-filtered
+            role Select), AuditLogTable (CSV export), ShareSheet (actorRole
+            filtered options), lib/teamRoles.ts. tokens.css: --success-muted,
+            --warning-muted. Code-reviewer APPROVED.
+            UI Part C (4 files): TeamsSidebar (team list + detail overlay with
+            MemberList/AuditLogTable tabs + ShareSheet invite); wired into
+            App.tsx sidebar; VaultPicker dropdown in ProfileEditor (shows
+            team vaults when sync configured). 119 frontend tests passing.
+- Phase 8: not started.
 
 ## Workflow
 Main session = tech lead: plan from the roadmap, delegate to specialist subagents, review.
