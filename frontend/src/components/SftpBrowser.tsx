@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Folder, File, ArrowUp, RefreshCw, Upload, Download, Trash2, FolderPlus, Pencil } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
-import { EventsOn } from '../../wailsjs/runtime/runtime';
+import { TransferQueue } from './TransferQueue';
 import {
   ListDirectory,
   UploadFileDialog,
@@ -18,20 +18,11 @@ interface SftpBrowserProps {
   connID: string;
 }
 
-interface Transfer {
-  id: string;
-  name: string;
-  direction: 'upload' | 'download';
-  written: number;
-  total: number;
-}
-
 export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
   const [path, setPath] = useState('.');
   const [files, setFiles] = useState<main.FileInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [transfers, setTransfers] = useState<Transfer[]>([]);
   const { addToast } = useToast();
 
   const loadDir = useCallback(
@@ -57,20 +48,7 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
 
   useEffect(() => { loadDir('.'); }, [loadDir]);
 
-  // Transfer progress events
-  useEffect(() => {
-    const offStart = EventsOn('sftp:transfer:start', (d: { id: string; name: string; direction: 'upload' | 'download'; total: number }) => {
-      setTransfers((prev) => [...prev, { id: d.id, name: d.name, direction: d.direction, written: 0, total: d.total }]);
-    });
-    const offProgress = EventsOn('sftp:transfer:progress', (d: { id: string; written: number; total: number }) => {
-      setTransfers((prev) => prev.map((t) => t.id === d.id ? { ...t, written: d.written, total: d.total } : t));
-    });
-    const offDone = EventsOn('sftp:transfer:done', (d: { id: string }) => {
-      setTransfers((prev) => prev.filter((t) => t.id !== d.id));
-      loadDir(path);
-    });
-    return () => { offStart(); offProgress(); offDone(); };
-  }, [connID, path, loadDir]);
+  const handleTransferComplete = useCallback(() => loadDir(path), [loadDir, path]);
 
   const goUp = () => {
     if (path === '.' || path === '/') return;
@@ -190,25 +168,7 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
         ))}
       </ul>
 
-      {/* Transfer queue */}
-      {transfers.length > 0 && (
-        <div className={styles.transferQueue}>
-          {transfers.map((t) => (
-            <div key={t.id} className={styles.transfer}>
-              <span className={styles.transferName}>{t.direction === 'upload' ? '↑' : '↓'} {t.name}</span>
-              <div className={styles.progressBar}>
-                <div
-                  className={styles.progressFill}
-                  style={{ width: t.total > 0 ? `${Math.round((t.written / t.total) * 100)}%` : '0%' }}
-                />
-              </div>
-              <span className={styles.transferPct}>
-                {t.total > 0 ? `${Math.round((t.written / t.total) * 100)}%` : '…'}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      <TransferQueue connID={connID} onTransferComplete={handleTransferComplete} />
     </div>
   );
 }
