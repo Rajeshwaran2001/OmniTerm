@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import './App.css';
 import VaultUnlock from './components/VaultUnlock';
 import Tabs from './components/Tabs';
@@ -7,8 +7,20 @@ import NetworkTools from './components/NetworkTools';
 import ProfileEditor from './components/ProfileEditor';
 import SettingsModal from './components/SettingsModal';
 import KeychainView from './components/KeychainView';
-import { Moon, Sun, Monitor, Settings, Activity, Key } from 'lucide-react';
-import { IsUnlocked } from '../wailsjs/go/main/Vault';
+import { CommandPalette, type PaletteAction } from './components/CommandPalette';
+import {
+  Moon,
+  Sun,
+  Monitor,
+  Settings,
+  Activity,
+  Key,
+  Lock as LockIcon,
+  TerminalSquare,
+  Plus,
+} from 'lucide-react';
+import { IsUnlocked, Lock } from '../wailsjs/go/main/Vault';
+import { LoadProfiles } from '../wailsjs/go/main/Database';
 import { main } from '../wailsjs/go/models';
 import { applyAccent, DEFAULT_ACCENT } from './lib/accent';
 
@@ -23,6 +35,8 @@ export default function App(): JSX.Element {
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [pendingProfile, setPendingProfile] = useState<main.SessionProfile | null>(null);
   const [profileTrigger, setProfileTrigger] = useState(0);
+  const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
+  const [profiles, setProfiles] = useState<main.SessionProfile[]>([]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -30,7 +44,106 @@ export default function App(): JSX.Element {
     IsUnlocked().then((unlocked: boolean) => setLocked(!unlocked)).catch(console.error);
   }, [theme]);
 
-  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  // Load profiles for the command palette; reload when the vault contents change.
+  useEffect(() => {
+    if (locked) {
+      setProfiles([]);
+      return;
+    }
+    LoadProfiles()
+      .then((loaded) => setProfiles(loaded ?? []))
+      .catch(console.error);
+  }, [locked, refreshTrigger]);
+
+  const toggleTheme = useCallback(
+    () => setTheme((t) => (t === 'light' ? 'dark' : 'light')),
+    [],
+  );
+
+  // Global ⌘K / Ctrl+K opens the palette (only while unlocked).
+  useEffect(() => {
+    if (locked) return undefined;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsPaletteOpen(true);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [locked]);
+
+  const paletteActions = useMemo<PaletteAction[]>(() => {
+    const hosts: PaletteAction[] = profiles.map((p) => ({
+      id: p.id,
+      type: 'host',
+      label: p.name,
+      sublabel: p.host,
+      icon: <TerminalSquare size={14} />,
+      onSelect: () => {
+        setPendingProfile(p);
+        setProfileTrigger((t) => t + 1);
+        setActiveView('TERMINAL');
+        setIsPaletteOpen(false);
+      },
+    }));
+
+    const snippets: PaletteAction[] = profiles.flatMap((p) =>
+      (p.macros ?? []).map((macro, i) => ({
+        id: `snippet-${p.id}-${i}`,
+        type: 'snippet' as const,
+        label: macro,
+        sublabel: p.name,
+        onSelect: () => setIsPaletteOpen(false),
+      })),
+    );
+
+    const appActions: PaletteAction[] = [
+      {
+        id: 'action-theme',
+        type: 'action',
+        label: 'Toggle theme',
+        icon: <Sun size={14} />,
+        onSelect: () => {
+          toggleTheme();
+          setIsPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action-settings',
+        type: 'action',
+        label: 'Open settings',
+        icon: <Settings size={14} />,
+        onSelect: () => {
+          setShowSettingsModal(true);
+          setIsPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action-lock',
+        type: 'action',
+        label: 'Lock vault',
+        icon: <LockIcon size={14} />,
+        onSelect: () => {
+          Lock().catch(console.error);
+          setLocked(true);
+          setIsPaletteOpen(false);
+        },
+      },
+      {
+        id: 'action-new-connection',
+        type: 'action',
+        label: 'New connection',
+        icon: <Plus size={14} />,
+        onSelect: () => {
+          setShowAddModal(true);
+          setIsPaletteOpen(false);
+        },
+      },
+    ];
+
+    return [...hosts, ...snippets, ...appActions];
+  }, [profiles, toggleTheme]);
 
   const iconColor = (view: ActiveView) =>
     activeView === view ? 'var(--accent)' : 'var(--text-muted)';
@@ -120,6 +233,12 @@ export default function App(): JSX.Element {
           <SettingsModal onClose={() => setShowSettingsModal(false)} theme={theme} />
         )}
       </div>
+
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        actions={paletteActions}
+      />
     </div>
   );
 }

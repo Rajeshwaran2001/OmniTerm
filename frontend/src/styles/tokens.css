@@ -54,6 +54,7 @@
   --glass-blur: 16px;
   --glass-bg: rgba(20, 25, 32, 0.62);
   --glass-border: rgba(255, 255, 255, 0.08);
+  --overlay-scrim: rgba(0, 0, 0, 0.35); /* backdrop behind modals/palette */
 
   /* ---- Type ---- */
   --font-ui: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -142,6 +143,7 @@
 
   --glass-bg: rgba(247, 249, 251, 0.72);
   --glass-border: rgba(16, 24, 40, 0.08);
+  --overlay-scrim: rgba(0, 0, 0, 0.18);
 }
 
 @media (prefers-reduced-motion: reduce) {
