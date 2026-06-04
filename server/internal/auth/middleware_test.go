@@ -21,6 +21,54 @@ func (m *memStore) GetVaultItems(_ context.Context, _ string) ([]store.VaultItem
 
 func (m *memStore) DeleteVaultItem(_ context.Context, _, _ string) error { return store.ErrNotFound }
 
+// Team methods so memStore satisfies the full store.Store interface. The auth
+// package tests never exercise them, so they are inert stubs.
+func (m *memStore) CreateTeam(_ context.Context, _ store.Team) error { return nil }
+
+func (m *memStore) GetTeam(_ context.Context, _ string) (store.Team, error) {
+	return store.Team{}, store.ErrNotFound
+}
+
+func (m *memStore) DeleteTeam(_ context.Context, _ string) error { return store.ErrNotFound }
+
+func (m *memStore) ListTeams(_ context.Context, _ string) ([]store.Team, error) { return nil, nil }
+
+func (m *memStore) AddTeamMember(_ context.Context, _ store.TeamMember) error { return nil }
+
+func (m *memStore) GetTeamMember(_ context.Context, _, _ string) (store.TeamMember, error) {
+	return store.TeamMember{}, store.ErrNotFound
+}
+
+func (m *memStore) UpdateTeamMemberRole(_ context.Context, _, _ string, _ store.Role) error {
+	return store.ErrNotFound
+}
+
+func (m *memStore) RemoveTeamMember(_ context.Context, _, _ string) error { return store.ErrNotFound }
+
+func (m *memStore) ListTeamMembers(_ context.Context, _ string) ([]store.TeamMember, error) {
+	return nil, nil
+}
+
+func (m *memStore) CreateTeamVault(_ context.Context, _ store.TeamVault) error { return nil }
+
+func (m *memStore) GetTeamVault(_ context.Context, _ string) (store.TeamVault, error) {
+	return store.TeamVault{}, store.ErrNotFound
+}
+
+func (m *memStore) ListTeamVaults(_ context.Context, _ string) ([]store.TeamVault, error) {
+	return nil, nil
+}
+
+func (m *memStore) IncrementVaultKeyVersion(_ context.Context, _ string) error {
+	return store.ErrNotFound
+}
+
+func (m *memStore) AppendAuditEvent(_ context.Context, _ store.AuditEvent) error { return nil }
+
+func (m *memStore) ListAuditEvents(_ context.Context, _ string, _ int) ([]store.AuditEvent, error) {
+	return nil, nil
+}
+
 // okHandler records whether it was invoked and the account ID seen in context.
 type okHandler struct {
 	called    bool

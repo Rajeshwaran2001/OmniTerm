@@ -51,6 +51,18 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/sync/push", s.handleSyncPush)
 		r.Get("/sync/pull", s.handleSyncPull)
 		r.Delete("/sync/items/{id}", s.handleSyncDelete)
+
+		// Team routes (Phase 7).
+		r.Post("/teams", s.handleCreateTeam)
+		r.Get("/teams", s.handleListTeams)
+		r.Delete("/teams/{teamID}", s.handleDeleteTeam)
+		r.Post("/teams/{teamID}/members", s.handleAddMember)
+		r.Get("/teams/{teamID}/members", s.handleListMembers)
+		r.Patch("/teams/{teamID}/members/{accountID}", s.handleUpdateMemberRole)
+		r.Delete("/teams/{teamID}/members/{accountID}", s.handleRemoveMember)
+		r.Post("/teams/{teamID}/vaults", s.handleCreateTeamVault)
+		r.Get("/teams/{teamID}/vaults", s.handleListTeamVaults)
+		r.Get("/teams/{teamID}/audit", s.handleListAuditEvents)
 	})
 
 	return r

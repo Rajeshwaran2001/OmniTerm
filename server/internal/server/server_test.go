@@ -12,15 +12,20 @@ import (
 	"testing"
 
 	"github.com/omniterm/server/internal/store"
+	"github.com/omniterm/server/internal/store/sqlite"
 )
 
 // memStore mirrors the in-memory store used in the auth tests, scoped to the
 // HTTP-level tests here.
 type memStore struct {
-	mu         sync.Mutex
-	accounts   map[string]store.Account
-	sessions   map[string]store.Session
-	vaultItems map[string]store.VaultItem // keyed by accountID|id
+	mu          sync.Mutex
+	accounts    map[string]store.Account
+	sessions    map[string]store.Session
+	vaultItems  map[string]store.VaultItem  // keyed by accountID|id
+	teams       map[string]store.Team       // keyed by teamID
+	members     map[string]store.TeamMember // keyed by teamID|accountID
+	teamVaults  map[string]store.TeamVault  // keyed by vaultID
+	auditEvents []store.AuditEvent
 }
 
 func newMemStore() *memStore {
@@ -28,8 +33,13 @@ func newMemStore() *memStore {
 		accounts:   make(map[string]store.Account),
 		sessions:   make(map[string]store.Session),
 		vaultItems: make(map[string]store.VaultItem),
+		teams:      make(map[string]store.Team),
+		members:    make(map[string]store.TeamMember),
+		teamVaults: make(map[string]store.TeamVault),
 	}
 }
+
+func memberKey(teamID, accountID string) string { return teamID + "|" + accountID }
 
 func (m *memStore) CreateAccount(_ context.Context, a store.Account) error {
 	m.mu.Lock()
@@ -102,6 +112,180 @@ func (m *memStore) DeleteVaultItem(_ context.Context, id, accountID string) erro
 	}
 	delete(m.vaultItems, key)
 	return nil
+}
+
+func (m *memStore) CreateTeam(_ context.Context, t store.Team) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.teams[t.ID] = t
+	return nil
+}
+
+func (m *memStore) GetTeam(_ context.Context, teamID string) (store.Team, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.teams[teamID]
+	if !ok {
+		return store.Team{}, store.ErrNotFound
+	}
+	return t, nil
+}
+
+func (m *memStore) DeleteTeam(_ context.Context, teamID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.teams[teamID]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.teams, teamID)
+	for k, mem := range m.members {
+		if mem.TeamID == teamID {
+			delete(m.members, k)
+		}
+	}
+	for k, v := range m.teamVaults {
+		if v.TeamID == teamID {
+			delete(m.teamVaults, k)
+		}
+	}
+	return nil
+}
+
+func (m *memStore) ListTeams(_ context.Context, accountID string) ([]store.Team, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var teams []store.Team
+	for _, mem := range m.members {
+		if mem.AccountID == accountID {
+			if t, ok := m.teams[mem.TeamID]; ok {
+				teams = append(teams, t)
+			}
+		}
+	}
+	return teams, nil
+}
+
+func (m *memStore) AddTeamMember(_ context.Context, mem store.TeamMember) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.members[memberKey(mem.TeamID, mem.AccountID)] = mem
+	return nil
+}
+
+func (m *memStore) GetTeamMember(_ context.Context, teamID, accountID string) (store.TeamMember, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mem, ok := m.members[memberKey(teamID, accountID)]
+	if !ok {
+		return store.TeamMember{}, store.ErrNotFound
+	}
+	return mem, nil
+}
+
+func (m *memStore) UpdateTeamMemberRole(_ context.Context, teamID, accountID string, role store.Role) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := memberKey(teamID, accountID)
+	mem, ok := m.members[key]
+	if !ok {
+		return store.ErrNotFound
+	}
+	mem.Role = role
+	m.members[key] = mem
+	return nil
+}
+
+func (m *memStore) RemoveTeamMember(_ context.Context, teamID, accountID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := memberKey(teamID, accountID)
+	if _, ok := m.members[key]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.members, key)
+	return nil
+}
+
+func (m *memStore) ListTeamMembers(_ context.Context, teamID string) ([]store.TeamMember, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var members []store.TeamMember
+	for _, mem := range m.members {
+		if mem.TeamID == teamID {
+			members = append(members, mem)
+		}
+	}
+	return members, nil
+}
+
+func (m *memStore) CreateTeamVault(_ context.Context, v store.TeamVault) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if v.ContentKeyVersion == 0 {
+		v.ContentKeyVersion = 1
+	}
+	m.teamVaults[v.ID] = v
+	return nil
+}
+
+func (m *memStore) GetTeamVault(_ context.Context, vaultID string) (store.TeamVault, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.teamVaults[vaultID]
+	if !ok {
+		return store.TeamVault{}, store.ErrNotFound
+	}
+	return v, nil
+}
+
+func (m *memStore) ListTeamVaults(_ context.Context, teamID string) ([]store.TeamVault, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var vaults []store.TeamVault
+	for _, v := range m.teamVaults {
+		if v.TeamID == teamID {
+			vaults = append(vaults, v)
+		}
+	}
+	return vaults, nil
+}
+
+func (m *memStore) IncrementVaultKeyVersion(_ context.Context, vaultID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.teamVaults[vaultID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	v.ContentKeyVersion++
+	m.teamVaults[vaultID] = v
+	return nil
+}
+
+func (m *memStore) AppendAuditEvent(_ context.Context, e store.AuditEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.auditEvents = append(m.auditEvents, e)
+	return nil
+}
+
+func (m *memStore) ListAuditEvents(_ context.Context, teamID string, limit int) ([]store.AuditEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit <= 0 {
+		limit = 100
+	}
+	var events []store.AuditEvent
+	// Newest first: iterate the append-ordered slice in reverse.
+	for i := len(m.auditEvents) - 1; i >= 0; i-- {
+		if m.auditEvents[i].TeamID == teamID {
+			events = append(events, m.auditEvents[i])
+			if len(events) >= limit {
+				break
+			}
+		}
+	}
+	return events, nil
 }
 
 func (m *memStore) Close() error { return nil }
@@ -314,5 +498,266 @@ func TestSyncPushBodyTooLarge(t *testing.T) {
 		`[{"id":"x","ciphertext":"`+big+`","updated_at":1}]`)
 	if rr.Code != http.StatusRequestEntityTooLarge && rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 413 or 400 for oversized body", rr.Code)
+	}
+}
+
+// --- Phase 7: team tests -------------------------------------------------
+
+// teamTestServer returns a handler plus the backing memStore so tests can read
+// or seed team state and look up account IDs from issued sessions.
+func teamTestServer() (http.Handler, *memStore) {
+	st := newMemStore()
+	return New(st).Handler(), st
+}
+
+// newSQLiteTestServer creates a server backed by a real SQLite store (with FK
+// enforcement) for tests that require database-level constraint validation.
+func newSQLiteTestServer(t *testing.T) http.Handler {
+	t.Helper()
+	st, err := sqlite.Open(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return New(st).Handler()
+}
+
+// registerAndTokenOn registers and returns a session token on any http.Handler.
+func registerAndTokenOn(t *testing.T, h http.Handler, email string) string {
+	t.Helper()
+	rr := postJSON(t, h, "/auth/register", `{"email":"`+email+`","auth_key":"k"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("register status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var reg sessionResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &reg); err != nil {
+		t.Fatalf("decode token: %v", err)
+	}
+	return reg.SessionToken
+}
+
+// accountIDForToken finds the account ID associated with a session token.
+func accountIDForToken(t *testing.T, st *memStore, token string) string {
+	t.Helper()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	sess, ok := st.sessions[token]
+	if !ok {
+		t.Fatalf("no session for token")
+	}
+	return sess.AccountID
+}
+
+// validPubKey is a base64-encoded 32-byte X25519 public key for member tests.
+func validPubKey() string {
+	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, x25519KeyLen))
+}
+
+// createTeam registers and creates a team, returning the team ID.
+func createTeam(t *testing.T, h http.Handler, token, name string) string {
+	t.Helper()
+	rr := doReq(t, h, http.MethodPost, "/teams", token, `{"name":"`+name+`"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create team status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var resp teamResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode team: %v", err)
+	}
+	return resp.ID
+}
+
+func TestCreateTeamWithAuth(t *testing.T) {
+	t.Parallel()
+	h, _ := teamTestServer()
+	token := registerAndToken(t, h, "owner@example.com")
+	rr := doReq(t, h, http.MethodPost, "/teams", token, `{"name":"Acme"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var resp teamResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil || resp.ID == "" || resp.Name != "Acme" {
+		t.Fatalf("unexpected team response: %s err=%v", rr.Body.String(), err)
+	}
+}
+
+func TestCreateTeamWithoutAuth(t *testing.T) {
+	t.Parallel()
+	h, _ := teamTestServer()
+	rr := doReq(t, h, http.MethodPost, "/teams", "", `{"name":"Acme"}`)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rr.Code)
+	}
+}
+
+func TestAddMemberByNonMemberForbidden(t *testing.T) {
+	t.Parallel()
+	h, _ := teamTestServer()
+	ownerTok := registerAndToken(t, h, "own@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	outsiderTok := registerAndToken(t, h, "out@example.com")
+	body := `{"account_id":"someone","public_key":"` + validPubKey() + `","wrapped_key":"` +
+		base64.StdEncoding.EncodeToString([]byte("wrapped")) + `"}`
+	rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", outsiderTok, body)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rr.Code)
+	}
+}
+
+func TestAddMemberInvalidPublicKeyLength(t *testing.T) {
+	t.Parallel()
+	h, _ := teamTestServer()
+	ownerTok := registerAndToken(t, h, "own2@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	badKey := base64.StdEncoding.EncodeToString([]byte("too-short"))
+	body := `{"account_id":"someone","public_key":"` + badKey + `","wrapped_key":"` +
+		base64.StdEncoding.EncodeToString([]byte("wrapped")) + `"}`
+	rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, body)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rr.Code)
+	}
+}
+
+func TestUpdateMemberRoleSelfEscalationForbidden(t *testing.T) {
+	t.Parallel()
+	h, st := teamTestServer()
+	// An admin tries to escalate another member to owner — beyond the admin's
+	// own role. CanManageRole rejects this with 403.
+	ownerTok := registerAndToken(t, h, "owner3@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	adminTok := registerAndToken(t, h, "admin3@example.com")
+	adminID := accountIDForToken(t, st, adminTok)
+	// Owner adds the admin.
+	addBody := `{"account_id":"` + adminID + `","public_key":"` + validPubKey() +
+		`","wrapped_key":"` + base64.StdEncoding.EncodeToString([]byte("w")) + `","role":"admin"}`
+	if rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, addBody); rr.Code != http.StatusNoContent {
+		t.Fatalf("add admin status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+
+	memberTok := registerAndToken(t, h, "mem3@example.com")
+	memberID := accountIDForToken(t, st, memberTok)
+	memBody := `{"account_id":"` + memberID + `","public_key":"` + validPubKey() +
+		`","wrapped_key":"` + base64.StdEncoding.EncodeToString([]byte("w")) + `","role":"member"}`
+	if rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, memBody); rr.Code != http.StatusNoContent {
+		t.Fatalf("add member status = %d", rr.Code)
+	}
+
+	// Admin attempts to promote member to owner (escalation beyond admin).
+	rr := doReq(t, h, http.MethodPatch, "/teams/"+teamID+"/members/"+memberID, adminTok, `{"role":"owner"}`)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rr.Code)
+	}
+}
+
+func TestRemoveLastOwnerConflict(t *testing.T) {
+	t.Parallel()
+	h, st := teamTestServer()
+	ownerTok := registerAndToken(t, h, "soleowner@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+	ownerID := accountIDForToken(t, st, ownerTok)
+
+	rr := doReq(t, h, http.MethodDelete, "/teams/"+teamID+"/members/"+ownerID, ownerTok, "")
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", rr.Code)
+	}
+}
+
+func TestListAuditByNonAdminForbidden(t *testing.T) {
+	t.Parallel()
+	h, st := teamTestServer()
+	ownerTok := registerAndToken(t, h, "auditowner@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	memberTok := registerAndToken(t, h, "auditmember@example.com")
+	memberID := accountIDForToken(t, st, memberTok)
+	addBody := `{"account_id":"` + memberID + `","public_key":"` + validPubKey() +
+		`","wrapped_key":"` + base64.StdEncoding.EncodeToString([]byte("w")) + `","role":"member"}`
+	if rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, addBody); rr.Code != http.StatusNoContent {
+		t.Fatalf("add member status = %d", rr.Code)
+	}
+
+	rr := doReq(t, h, http.MethodGet, "/teams/"+teamID+"/audit", memberTok, "")
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rr.Code)
+	}
+}
+
+func TestDeleteTeamByNonOwnerForbidden(t *testing.T) {
+	t.Parallel()
+	h, st := teamTestServer()
+	ownerTok := registerAndToken(t, h, "delowner@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	adminTok := registerAndToken(t, h, "deladmin@example.com")
+	adminID := accountIDForToken(t, st, adminTok)
+	addBody := `{"account_id":"` + adminID + `","public_key":"` + validPubKey() +
+		`","wrapped_key":"` + base64.StdEncoding.EncodeToString([]byte("w")) + `","role":"admin"}`
+	if rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, addBody); rr.Code != http.StatusNoContent {
+		t.Fatalf("add admin status = %d", rr.Code)
+	}
+
+	rr := doReq(t, h, http.MethodDelete, "/teams/"+teamID, adminTok, "")
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rr.Code)
+	}
+}
+
+// TestUpdateMemberRolePeerDemotionForbidden verifies H-1: an admin may not
+// demote a peer admin or an owner, even to a role within the admin's own range.
+func TestUpdateMemberRolePeerDemotionForbidden(t *testing.T) {
+	t.Parallel()
+	h, st := teamTestServer()
+
+	ownerTok := registerAndToken(t, h, "peerowner@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	// Add two admins.
+	admin1Tok := registerAndToken(t, h, "peeradmin1@example.com")
+	admin1ID := accountIDForToken(t, st, admin1Tok)
+	admin2Tok := registerAndToken(t, h, "peeradmin2@example.com")
+	admin2ID := accountIDForToken(t, st, admin2Tok)
+
+	for _, id := range []string{admin1ID, admin2ID} {
+		body := `{"account_id":"` + id + `","public_key":"` + validPubKey() +
+			`","wrapped_key":"` + base64.StdEncoding.EncodeToString([]byte("w")) + `","role":"admin"}`
+		if rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, body); rr.Code != http.StatusNoContent {
+			t.Fatalf("add admin %s status = %d, body = %s", id, rr.Code, rr.Body.String())
+		}
+	}
+
+	// admin1 tries to demote admin2 (peer) → must be 403.
+	rr := doReq(t, h, http.MethodPatch, "/teams/"+teamID+"/members/"+admin2ID, admin1Tok, `{"role":"member"}`)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("peer demotion: status = %d, want 403", rr.Code)
+	}
+
+	// admin1 tries to demote the owner → must be 403.
+	ownerID := accountIDForToken(t, st, ownerTok)
+	rr = doReq(t, h, http.MethodPatch, "/teams/"+teamID+"/members/"+ownerID, admin1Tok, `{"role":"member"}`)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("owner demotion by admin: status = %d, want 403", rr.Code)
+	}
+}
+
+// TestAddMemberUnknownAccountIDRejected verifies H-2 (FK enforcement):
+// adding a member with a non-existent account_id must fail, not silently
+// inject a phantom public key into the team's key-distribution list.
+func TestAddMemberUnknownAccountIDRejected(t *testing.T) {
+	t.Parallel()
+	// This test uses a real SQLite store (with FK enforcement) to exercise the
+	// database constraint. The in-memory memStore does not enforce FKs.
+	h := newSQLiteTestServer(t)
+
+	ownerTok := registerAndTokenOn(t, h, "fkowner@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	body := `{"account_id":"nonexistent-uuid","public_key":"` + validPubKey() +
+		`","wrapped_key":"` + base64.StdEncoding.EncodeToString([]byte("w")) + `"}`
+	rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, body)
+	if rr.Code == http.StatusNoContent {
+		t.Fatalf("expected non-2xx for unknown account_id, got 204")
 	}
 }

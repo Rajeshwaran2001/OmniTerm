@@ -66,6 +66,81 @@ func (s *PostgresStore) DeleteVaultItem(ctx context.Context, id, accountID strin
 	return ErrNotImplemented
 }
 
+// CreateTeam is not implemented.
+func (s *PostgresStore) CreateTeam(ctx context.Context, t store.Team) error {
+	return ErrNotImplemented
+}
+
+// GetTeam is not implemented.
+func (s *PostgresStore) GetTeam(ctx context.Context, teamID string) (store.Team, error) {
+	return store.Team{}, ErrNotImplemented
+}
+
+// DeleteTeam is not implemented.
+func (s *PostgresStore) DeleteTeam(ctx context.Context, teamID string) error {
+	return ErrNotImplemented
+}
+
+// ListTeams is not implemented.
+func (s *PostgresStore) ListTeams(ctx context.Context, accountID string) ([]store.Team, error) {
+	return nil, ErrNotImplemented
+}
+
+// AddTeamMember is not implemented.
+func (s *PostgresStore) AddTeamMember(ctx context.Context, m store.TeamMember) error {
+	return ErrNotImplemented
+}
+
+// GetTeamMember is not implemented.
+func (s *PostgresStore) GetTeamMember(ctx context.Context, teamID, accountID string) (store.TeamMember, error) {
+	return store.TeamMember{}, ErrNotImplemented
+}
+
+// UpdateTeamMemberRole is not implemented.
+func (s *PostgresStore) UpdateTeamMemberRole(ctx context.Context, teamID, accountID string, role store.Role) error {
+	return ErrNotImplemented
+}
+
+// RemoveTeamMember is not implemented.
+func (s *PostgresStore) RemoveTeamMember(ctx context.Context, teamID, accountID string) error {
+	return ErrNotImplemented
+}
+
+// ListTeamMembers is not implemented.
+func (s *PostgresStore) ListTeamMembers(ctx context.Context, teamID string) ([]store.TeamMember, error) {
+	return nil, ErrNotImplemented
+}
+
+// CreateTeamVault is not implemented.
+func (s *PostgresStore) CreateTeamVault(ctx context.Context, v store.TeamVault) error {
+	return ErrNotImplemented
+}
+
+// GetTeamVault is not implemented.
+func (s *PostgresStore) GetTeamVault(ctx context.Context, vaultID string) (store.TeamVault, error) {
+	return store.TeamVault{}, ErrNotImplemented
+}
+
+// ListTeamVaults is not implemented.
+func (s *PostgresStore) ListTeamVaults(ctx context.Context, teamID string) ([]store.TeamVault, error) {
+	return nil, ErrNotImplemented
+}
+
+// IncrementVaultKeyVersion is not implemented.
+func (s *PostgresStore) IncrementVaultKeyVersion(ctx context.Context, vaultID string) error {
+	return ErrNotImplemented
+}
+
+// AppendAuditEvent is not implemented.
+func (s *PostgresStore) AppendAuditEvent(ctx context.Context, e store.AuditEvent) error {
+	return ErrNotImplemented
+}
+
+// ListAuditEvents is not implemented.
+func (s *PostgresStore) ListAuditEvents(ctx context.Context, teamID string, limit int) ([]store.AuditEvent, error) {
+	return nil, ErrNotImplemented
+}
+
 // Close is not implemented.
 func (s *PostgresStore) Close() error {
 	return ErrNotImplemented
