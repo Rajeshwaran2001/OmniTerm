@@ -50,6 +50,7 @@ func (s *Server) handleSetPublicKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	s.emitAudit(r.Context(), "", accountID, auditAccountKeySet, accountID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

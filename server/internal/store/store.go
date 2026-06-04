@@ -104,6 +104,7 @@ type Store interface {
 	// Accounts
 	CreateAccount(ctx context.Context, a Account) error
 	GetAccountByEmail(ctx context.Context, email string) (Account, error)
+	GetAccountByID(ctx context.Context, id string) (Account, error)
 	SetAccountPublicKey(ctx context.Context, accountID string, pubKey []byte) error
 
 	// Sessions

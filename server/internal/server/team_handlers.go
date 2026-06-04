@@ -26,12 +26,18 @@ const x25519KeyLen = 32
 
 // Audit action strings. Centralized so callers cannot drift.
 const (
-	auditTeamCreate   = "team.create"
-	auditTeamDelete   = "team.delete"
-	auditMemberAdd    = "member.add"
-	auditMemberRemove = "member.remove"
-	auditRoleChange   = "role.change"
-	auditVaultCreate  = "vault.create"
+	auditTeamCreate      = "team.create"
+	auditTeamDelete      = "team.delete"
+	auditMemberAdd       = "member.add"
+	auditMemberRemove    = "member.remove"
+	auditRoleChange      = "role.change"
+	auditVaultCreate     = "vault.create"
+	auditAccountRegister = "account.register"
+	auditAccountLogin    = "account.login"
+	auditAccountKeySet   = "account.key_register"
+	auditVaultPush       = "vault.push"
+	auditVaultPull       = "vault.pull"
+	auditVaultItemDelete = "vault.item_delete"
 )
 
 // teamResponse is the wire shape of a team.
@@ -255,6 +261,29 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "public_key must be 32 bytes")
 		return
 	}
+
+	// Verify the submitted public_key matches the key the invitee registered on
+	// their account. This prevents a malicious-but-authorized admin from
+	// substituting their own public key so future re-wraps encrypt the content
+	// key to the admin rather than the invited member (MEDIUM-1 fix).
+	invitee, err := s.store.GetAccountByID(r.Context(), req.AccountID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "account not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if len(invitee.PublicKey) == 0 {
+		writeError(w, http.StatusBadRequest, "invitee has not registered a public key")
+		return
+	}
+	if string(invitee.PublicKey) != string(pub) {
+		writeError(w, http.StatusBadRequest, "public_key does not match the account's registered key")
+		return
+	}
+
 	if req.WrappedKey == "" {
 		writeError(w, http.StatusBadRequest, "wrapped_key is required")
 		return

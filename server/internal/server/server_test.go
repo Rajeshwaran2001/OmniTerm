@@ -58,6 +58,17 @@ func (m *memStore) GetAccountByEmail(_ context.Context, email string) (store.Acc
 	return a, nil
 }
 
+func (m *memStore) GetAccountByID(_ context.Context, id string) (store.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range m.accounts {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return store.Account{}, store.ErrNotFound
+}
+
 func (m *memStore) SetAccountPublicKey(_ context.Context, accountID string, pubKey []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -405,8 +416,31 @@ func TestBodyTooLarge(t *testing.T) {
 	}
 }
 
-// registerAndToken registers an account and returns its session token.
+// registerAndToken registers an account, registers its public key (so it can
+// be invited to teams), and returns its session token.
 func registerAndToken(t *testing.T, h http.Handler, email string) string {
+	t.Helper()
+	rr := postJSON(t, h, "/auth/register", `{"email":"`+email+`","auth_key":"k"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("register status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var reg sessionResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &reg); err != nil {
+		t.Fatalf("decode token: %v", err)
+	}
+	// Register the account's public key so it can be invited as a team member.
+	// The test uses a fixed key (validPubKey) for simplicity.
+	pkBody := `{"public_key":"` + validPubKey() + `"}`
+	rr2 := doReq(t, h, http.MethodPost, "/accounts/public-key", reg.SessionToken, pkBody)
+	if rr2.Code != http.StatusNoContent {
+		t.Fatalf("register public key status = %d, body = %s", rr2.Code, rr2.Body.String())
+	}
+	return reg.SessionToken
+}
+
+// registerRawToken registers an account WITHOUT registering its public key.
+// Use this when testing paths that require a key-less account.
+func registerRawToken(t *testing.T, h http.Handler, email string) string {
 	t.Helper()
 	rr := postJSON(t, h, "/auth/register", `{"email":"`+email+`","auth_key":"k"}`)
 	if rr.Code != http.StatusOK {
@@ -830,8 +864,10 @@ func TestAccountLookupUnknownEmail(t *testing.T) {
 		t.Fatalf("unknown email status = %d, want 404", rr.Code)
 	}
 
-	// Registered but no public key yet -> also 404.
-	rr = doReq(t, h, http.MethodGet, "/accounts/lookup?email=known@example.com", tok, "")
+	// Registered but no public key yet -> also 404. Use a fresh account that
+// has NOT had its public key registered (bypassing the registerAndToken helper).
+tok2 := registerRawToken(t, h, "nokey@example.com")
+	rr = doReq(t, h, http.MethodGet, "/accounts/lookup?email=nokey@example.com", tok2, "")
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("no-key status = %d, want 404", rr.Code)
 	}

@@ -39,7 +39,7 @@ Summarized from [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md).
 - The server re-hashes the client-derived auth key server-side (Argon2id, time=2, mem=32 MiB) so a database breach does not let an attacker replay stored material without redoing the full client KDF.
 - **Timing-oracle fix:** the login path now performs equal Argon2id work for unknown-email and bad-password cases, preventing account-existence enumeration by response latency.
 - Account-takeover at the server exposes metadata and the ability to receive future encrypted blobs — **not** plaintext secrets, since the attacker lacks the decryption key.
-- A revoked team member must lose future access — per-vault content keys, re-wrapped on membership change (Phase 7, planned).
+- A revoked team member must lose future access — per-vault content keys should be re-wrapped on membership change. **Known gap (Phase 7):** the server increments `content_key_version` on revocation and the client now detects staleness (evicts the cached key on the next access), but the client does not yet generate a new content key and re-wrap it to remaining members. Until full rotation is implemented, revocation prevents the removed member from obtaining future wrapped keys but does not protect data they already cached. Rotate any underlying SSH/server credentials when removing a member.
 
 **Explicitly out of scope**
 
@@ -51,7 +51,7 @@ Summarized from [docs/PROJECT-PLAN.md §5](docs/PROJECT-PLAN.md).
 The Phase 1–6 security gaps have been addressed. Remaining open items:
 
 - **Hardware key (FIDO2/YubiKey) unlock** — OS-keychain biometric unlock is shipped (Phase 5A); FIDO2 hardware keys are planned but not yet implemented.
-- **Team vault revocation** — per-vault content keys and membership-change key rotation are planned for Phase 7.
+- **Team vault key rotation** — on member revocation, the server bumps `content_key_version` and the client detects staleness on next access. Full rotation (generating a new content key, re-encrypting vault items, re-wrapping to remaining members) is planned for Phase 8. Until then, revocation stops future wrapped-key distribution but does not protect data the removed member already cached.
 - **No per-account storage quota** — the sync server accepts unlimited vault items from a single authenticated account; quota enforcement is planned.
 
 The desktop app is considered safe for sensitive credentials. The sync server is suitable for self-hosting; a third-party audit is recommended before using the managed service for high-value secrets.

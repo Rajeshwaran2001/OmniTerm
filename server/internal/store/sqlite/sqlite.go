@@ -145,6 +145,22 @@ func (s *SQLiteStore) GetAccountByEmail(ctx context.Context, email string) (stor
 	return a, nil
 }
 
+// GetAccountByID returns the account for the given ID, or store.ErrNotFound.
+func (s *SQLiteStore) GetAccountByID(ctx context.Context, id string) (store.Account, error) {
+	var a store.Account
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, email, auth_key_hash, auth_key_salt, public_key, created_at
+		 FROM accounts WHERE id = ?`, id,
+	).Scan(&a.ID, &a.Email, &a.AuthKeyHash, &a.AuthKeySalt, &a.PublicKey, &a.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.Account{}, store.ErrNotFound
+	}
+	if err != nil {
+		return store.Account{}, fmt.Errorf("sqlite get account by id: %w", err)
+	}
+	return a, nil
+}
+
 // SetAccountPublicKey stores the caller's X25519 public key. Returns
 // store.ErrNotFound when no account matches accountID.
 func (s *SQLiteStore) SetAccountPublicKey(ctx context.Context, accountID string, pubKey []byte) error {

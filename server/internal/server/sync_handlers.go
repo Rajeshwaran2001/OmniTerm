@@ -85,6 +85,7 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 		synced++
 	}
 
+	s.emitAudit(r.Context(), "", accountID, auditVaultPush, "")
 	writeJSON(w, http.StatusOK, map[string]int{"synced": synced})
 }
 
@@ -112,6 +113,7 @@ func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	s.emitAudit(r.Context(), "", accountID, auditVaultPull, "")
 	writeJSON(w, http.StatusOK, map[string][]syncItem{"items": items})
 }
 
@@ -140,5 +142,6 @@ func (s *Server) handleSyncDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.emitAudit(r.Context(), "", accountID, auditVaultItemDelete, id)
 	w.WriteHeader(http.StatusNoContent)
 }

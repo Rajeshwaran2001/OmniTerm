@@ -53,10 +53,13 @@ type AuditEvent struct {
 
 // TeamVaultKey holds the decrypted content key for a team vault, kept in memory
 // only — never persisted in plaintext. Key is 32 random bytes; TeamVaultID is
-// the server-assigned vault ID.
+// the server-assigned vault ID. KeyVersion mirrors the server's
+// content_key_version at the time this key was fetched; a mismatch on the next
+// fetch signals that revocation has occurred and the cached key is stale.
 type TeamVaultKey struct {
 	TeamVaultID string `json:"team_vault_id"`
 	Key         []byte `json:"-"` // never serialized to the frontend
+	KeyVersion  int    `json:"-"` // content_key_version from the server at cache time
 }
 
 // TeamManager manages team operations against the sync server. All methods
@@ -73,6 +76,9 @@ type TeamManager struct {
 	// vault ID. Loaded lazily by GetTeamVaultKey and cleared on vault lock.
 	mu       sync.Mutex
 	teamKeys map[string]*TeamVaultKey
+	// vaultLocked tracks whether the vault is logically locked; set under mu by
+	// Lock() so GetTeamVaultKey cannot cache a new key after the lock completes.
+	vaultLocked bool
 }
 
 // NewTeamManager constructs a TeamManager bound to the shared sync manager,
@@ -178,7 +184,7 @@ func (t *TeamManager) DeleteTeam(teamID string) error {
 		return fmt.Errorf("delete team failed: %s", serverErrorMessage(resp))
 	}
 	// Drop any cached keys for this team's vaults; they are gone server-side.
-	t.evictTeamKeys()
+	t.evictTeamKeys(false)
 	return nil
 }
 
@@ -283,7 +289,7 @@ func (t *TeamManager) RemoveMember(teamID, memberID string) error {
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("remove member failed: %s", serverErrorMessage(resp))
 	}
-	t.evictTeamKeys()
+	t.evictTeamKeys(false)
 	return nil
 }
 
@@ -357,7 +363,7 @@ func (t *TeamManager) GetTeamVaultKey(teamID string) (*TeamVaultKey, error) {
 		return nil, err
 	}
 
-	vaults, err := t.listVaultIDs(cfg, token, teamID)
+	vaults, serverKeyVersion, err := t.listVaultIDsWithVersion(cfg, token, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -370,11 +376,18 @@ func (t *TeamManager) GetTeamVaultKey(teamID string) (*TeamVaultKey, error) {
 	// returns first.
 	vaultID := vaults[0]
 
-	// Check the in-memory cache before any further network or key derivation.
+	// Check the in-memory cache; evict if the server's content_key_version has
+	// advanced (member revocation bumps it), so we re-fetch the new wrapped key.
 	t.mu.Lock()
 	if cached, ok := t.teamKeys[vaultID]; ok {
-		t.mu.Unlock()
-		return cached, nil
+		if cached.KeyVersion >= serverKeyVersion {
+			// Cache is current.
+			t.mu.Unlock()
+			return cached, nil
+		}
+		// Stale: the version was bumped (revocation). Evict and re-derive.
+		zero(cached.Key)
+		delete(t.teamKeys, vaultID)
 	}
 	t.mu.Unlock()
 
@@ -400,8 +413,18 @@ func (t *TeamManager) GetTeamVaultKey(teamID string) (*TeamVaultKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unwrap content key: %w", err)
 	}
-	vk := &TeamVaultKey{TeamVaultID: vaultID, Key: key}
+	vk := &TeamVaultKey{TeamVaultID: vaultID, Key: key, KeyVersion: serverKeyVersion}
 	t.mu.Lock()
+	// Re-check under the lock: if the vault was locked while we were doing
+	// network I/O and UnwrapKey, evictTeamKeys already ran and we must not
+	// re-insert the now-stale plaintext key (HIGH-1 fix).
+	if t.vaultLocked {
+		t.mu.Unlock()
+		zero(key)
+		return nil, errVaultLocked
+	}
+	// Clear the lock flag — the vault is confirmed unlocked at insert time.
+	t.vaultLocked = false
 	t.teamKeys[vaultID] = vk
 	t.mu.Unlock()
 	return vk, nil
@@ -509,29 +532,36 @@ func (t *TeamManager) accountID(cfg *SyncConfig, token string) (string, error) {
 	return me.AccountID, nil
 }
 
-// listVaultIDs returns the IDs of every vault belonging to a team.
-func (t *TeamManager) listVaultIDs(cfg *SyncConfig, token, teamID string) ([]string, error) {
+// listVaultIDsWithVersion returns the IDs of every vault belonging to a team
+// and the content_key_version of the primary vault (the first one). The version
+// is used by GetTeamVaultKey to detect revocation-driven staleness (HIGH-3 fix).
+func (t *TeamManager) listVaultIDsWithVersion(cfg *SyncConfig, token, teamID string) (ids []string, primaryVersion int, err error) {
 	resp, err := t.sm.get(cfg.ServerURL+"/teams/"+url.PathEscape(teamID)+"/vaults", token)
 	if err != nil {
-		return nil, fmt.Errorf("contact sync server: %w", err)
+		return nil, 0, fmt.Errorf("contact sync server: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list vaults failed: %s", serverErrorMessage(resp))
+		return nil, 0, fmt.Errorf("list vaults failed: %s", serverErrorMessage(resp))
 	}
 	var out struct {
 		Vaults []struct {
-			ID string `json:"id"`
+			ID                string `json:"id"`
+			ContentKeyVersion int    `json:"content_key_version"`
 		} `json:"vaults"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("decode vaults: %w", err)
+		return nil, 0, fmt.Errorf("decode vaults: %w", err)
 	}
-	ids := make([]string, 0, len(out.Vaults))
+	result := make([]string, 0, len(out.Vaults))
 	for _, v := range out.Vaults {
-		ids = append(ids, v.ID)
+		result = append(result, v.ID)
 	}
-	return ids, nil
+	version := 0
+	if len(out.Vaults) > 0 {
+		version = out.Vaults[0].ContentKeyVersion
+	}
+	return result, version, nil
 }
 
 // myWrappedKey fetches the caller's own wrapped content key (raw bytes) for a
@@ -570,9 +600,14 @@ func (t *TeamManager) myWrappedKey(cfg *SyncConfig, token, teamID, myAccountID s
 }
 
 // evictTeamKeys clears all cached team vault keys, zeroing the key bytes first.
-func (t *TeamManager) evictTeamKeys() {
+// If markLocked is true it also sets vaultLocked so concurrent GetTeamVaultKey
+// calls cannot re-insert a key after the eviction completes (HIGH-1 fix).
+func (t *TeamManager) evictTeamKeys(markLocked bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if markLocked {
+		t.vaultLocked = true
+	}
 	for id, vk := range t.teamKeys {
 		if vk != nil {
 			zero(vk.Key)
@@ -581,10 +616,11 @@ func (t *TeamManager) evictTeamKeys() {
 	}
 }
 
-// Lock clears all in-memory team content keys. Wired to the vault-lock flow so
-// no decrypted key survives a lock.
+// Lock clears all in-memory team content keys and marks the manager as locked
+// so that in-flight GetTeamVaultKey calls cannot re-cache a key after this
+// returns. Wired to the vault-lock flow via vault.OnLock.
 func (t *TeamManager) Lock() {
-	t.evictTeamKeys()
+	t.evictTeamKeys(true)
 }
 
 // identityX25519 derives an X25519 keypair from the vault's Ed25519 identity key.

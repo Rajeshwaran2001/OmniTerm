@@ -115,6 +115,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if acct, err := s.store.GetAccountByEmail(r.Context(), req.Email); err == nil {
+		s.emitAudit(r.Context(), "", acct.ID, auditAccountRegister, acct.ID)
+	}
 	writeJSON(w, http.StatusOK, sessionResponse{SessionToken: token})
 }
 
@@ -134,6 +137,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if acct, err := s.store.GetAccountByEmail(r.Context(), req.Email); err == nil {
+		s.emitAudit(r.Context(), "", acct.ID, auditAccountLogin, acct.ID)
+	}
 	writeJSON(w, http.StatusOK, sessionResponse{SessionToken: token})
 }
 

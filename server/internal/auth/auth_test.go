@@ -44,6 +44,17 @@ func (m *memStore) GetAccountByEmail(_ context.Context, email string) (store.Acc
 	return a, nil
 }
 
+func (m *memStore) GetAccountByID(_ context.Context, id string) (store.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range m.accounts {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return store.Account{}, store.ErrNotFound
+}
+
 func (m *memStore) SetAccountPublicKey(_ context.Context, accountID string, pubKey []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
