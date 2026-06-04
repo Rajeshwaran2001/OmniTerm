@@ -9,6 +9,7 @@ import SettingsModal from './components/SettingsModal';
 import KeychainView from './components/KeychainView';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
 import { SyncStatusIndicator } from './components/SyncStatusIndicator';
+import { TeamsSidebar } from './components/TeamsSidebar/TeamsSidebar';
 import {
   Moon,
   Sun,
@@ -171,6 +172,8 @@ export default function App(): JSX.Element {
             setProfileTrigger((t) => t + 1);
           }}
         />
+
+        {!locked && <TeamsSidebar />}
 
         <div className="sidebar-footer">
           <SyncStatusIndicator />

@@ -5,8 +5,8 @@ import { Input } from '../ui/Input';
 import { PasswordInput } from '../ui/PasswordInput';
 import { Select } from '../ui/Select';
 import { Button } from '../ui/Button';
-import { SaveProfile } from '../../wailsjs/go/main/Database';
-import { ListKeys } from '../../wailsjs/go/main/Database';
+import { SaveProfile, ListKeys } from '../../wailsjs/go/main/Database';
+import { GetTeams } from '../../wailsjs/go/main/TeamManager';
 import { main } from '../../wailsjs/go/models';
 
 interface ProfileEditorProps {
@@ -24,6 +24,9 @@ const AUTH_OPTIONS = [
 ];
 
 type KeyOption = { value: string; label: string };
+type VaultOption = { value: string; label: string };
+
+const PERSONAL_VAULT_VALUE = '__personal__';
 
 export default function ProfileEditor({ profile, onClose, onSaved }: ProfileEditorProps): JSX.Element {
   const isNew = !profile;
@@ -38,8 +41,12 @@ export default function ProfileEditor({ profile, onClose, onSaved }: ProfileEdit
   const [keyId, setKeyId] = useState(profile?.key_id ?? '');
   const [jumpHost, setJumpHost] = useState(profile?.jump_host ?? '');
   const [folder, setFolder] = useState(profile?.folder ?? 'Root');
+  const [teamVault, setTeamVault] = useState(PERSONAL_VAULT_VALUE);
   const [saving, setSaving] = useState(false);
   const [keyOptions, setKeyOptions] = useState<KeyOption[]>([]);
+  const [vaultOptions, setVaultOptions] = useState<VaultOption[]>([
+    { value: PERSONAL_VAULT_VALUE, label: 'Personal vault' },
+  ]);
 
   useEffect(() => {
     ListKeys()
@@ -49,6 +56,18 @@ export default function ProfileEditor({ profile, onClose, onSaved }: ProfileEdit
         ),
       )
       .catch(console.error);
+
+    // Load team vaults for the VaultPicker. Fails silently when sync is not configured.
+    GetTeams()
+      .then((teams) => {
+        if (!teams?.length) return;
+        const teamEntries: VaultOption[] = teams.map((t) => ({
+          value: `team:${t.id}`,
+          label: `Team: ${t.name}`,
+        }));
+        setVaultOptions([{ value: PERSONAL_VAULT_VALUE, label: 'Personal vault' }, ...teamEntries]);
+      })
+      .catch(() => undefined);
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -220,6 +239,16 @@ export default function ProfileEditor({ profile, onClose, onSaved }: ProfileEdit
           value={folder}
           onChange={(e) => setFolder(e.target.value)}
         />
+
+        {/* Vault assignment (personal or team vault) */}
+        {vaultOptions.length > 1 && (
+          <Select
+            label="Vault"
+            value={teamVault}
+            onChange={(e) => setTeamVault(e.target.value)}
+            options={vaultOptions}
+          />
+        )}
       </form>
     </Modal>
   );
