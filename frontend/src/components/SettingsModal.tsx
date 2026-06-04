@@ -81,8 +81,14 @@ export default function SettingsModal({ onClose, theme }: SettingsModalProps): J
     try {
       try {
         await Login(serverURL, email, password);
-      } catch {
-        // No existing account on this server — register a new one.
+      } catch (loginErr: unknown) {
+        const msg = String(loginErr).toLowerCase();
+        // Only attempt registration when the server specifically rejected the
+        // credentials (auth failure / no account). Connectivity and config
+        // errors propagate directly so they're not masked by a Register attempt.
+        if (!msg.includes('invalid credentials') && !msg.includes('invalid email or password')) {
+          throw loginErr;
+        }
         await Register(serverURL, email, password);
       }
       await Push();
