@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     email TEXT UNIQUE NOT NULL,
     auth_key_hash BLOB NOT NULL,
     auth_key_salt BLOB NOT NULL,
+    public_key BLOB,
     created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -96,15 +98,30 @@ func Open(path string) (*SQLiteStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("sqlite migrate: %w", err)
 	}
+	if err := migrateAccountPublicKey(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("sqlite migrate public_key: %w", err)
+	}
 	return &SQLiteStore{db: db}, nil
+}
+
+// migrateAccountPublicKey adds the accounts.public_key column on databases that
+// were created before it existed. SQLite has no "ADD COLUMN IF NOT EXISTS", so a
+// duplicate-column error is treated as already-applied and swallowed.
+func migrateAccountPublicKey(db *sql.DB) error {
+	_, err := db.Exec(`ALTER TABLE accounts ADD COLUMN public_key BLOB`)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+	return nil
 }
 
 // CreateAccount inserts a new account row.
 func (s *SQLiteStore) CreateAccount(ctx context.Context, a store.Account) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO accounts (id, email, auth_key_hash, auth_key_salt, created_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-		a.ID, a.Email, a.AuthKeyHash, a.AuthKeySalt, a.CreatedAt,
+		`INSERT INTO accounts (id, email, auth_key_hash, auth_key_salt, public_key, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		a.ID, a.Email, a.AuthKeyHash, a.AuthKeySalt, a.PublicKey, a.CreatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("sqlite create account: %w", err)
@@ -116,9 +133,9 @@ func (s *SQLiteStore) CreateAccount(ctx context.Context, a store.Account) error 
 func (s *SQLiteStore) GetAccountByEmail(ctx context.Context, email string) (store.Account, error) {
 	var a store.Account
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, email, auth_key_hash, auth_key_salt, created_at
+		`SELECT id, email, auth_key_hash, auth_key_salt, public_key, created_at
 		 FROM accounts WHERE email = ?`, email,
-	).Scan(&a.ID, &a.Email, &a.AuthKeyHash, &a.AuthKeySalt, &a.CreatedAt)
+	).Scan(&a.ID, &a.Email, &a.AuthKeyHash, &a.AuthKeySalt, &a.PublicKey, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Account{}, store.ErrNotFound
 	}
@@ -126,6 +143,25 @@ func (s *SQLiteStore) GetAccountByEmail(ctx context.Context, email string) (stor
 		return store.Account{}, fmt.Errorf("sqlite get account: %w", err)
 	}
 	return a, nil
+}
+
+// SetAccountPublicKey stores the caller's X25519 public key. Returns
+// store.ErrNotFound when no account matches accountID.
+func (s *SQLiteStore) SetAccountPublicKey(ctx context.Context, accountID string, pubKey []byte) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE accounts SET public_key = ? WHERE id = ?`, pubKey, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("sqlite set account public key: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("sqlite set account public key rows affected: %w", err)
+	}
+	if n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
 }
 
 // CreateSession inserts a new session row.
@@ -312,11 +348,18 @@ func (s *SQLiteStore) ListTeams(ctx context.Context, accountID string) ([]store.
 	return teams, nil
 }
 
-// AddTeamMember inserts a team membership row.
+// AddTeamMember inserts or updates a team membership row. Upsert semantics are
+// required so that re-wrapping the content key after member revocation (which
+// removes then re-adds the remaining members with a fresh wrapped_key) succeeds
+// without a UNIQUE constraint error.
 func (s *SQLiteStore) AddTeamMember(ctx context.Context, m store.TeamMember) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO team_members (team_id, account_id, role, wrapped_key, public_key, joined_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(team_id, account_id) DO UPDATE SET
+		   role        = excluded.role,
+		   wrapped_key = excluded.wrapped_key,
+		   public_key  = excluded.public_key`,
 		m.TeamID, m.AccountID, string(m.Role), m.WrappedKey, m.PublicKey, m.JoinedAt,
 	)
 	if err != nil {

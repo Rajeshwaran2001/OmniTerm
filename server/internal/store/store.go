@@ -24,6 +24,7 @@ type Account struct {
 	Email       string
 	AuthKeyHash []byte // Argon2id hash of the auth key (NOT the encryption key)
 	AuthKeySalt []byte // salt used to hash the auth key server-side
+	PublicKey   []byte // member's X25519 public key (32 bytes); NULL until registered
 	CreatedAt   int64  // unix seconds
 }
 
@@ -103,6 +104,7 @@ type Store interface {
 	// Accounts
 	CreateAccount(ctx context.Context, a Account) error
 	GetAccountByEmail(ctx context.Context, email string) (Account, error)
+	SetAccountPublicKey(ctx context.Context, accountID string, pubKey []byte) error
 
 	// Sessions
 	CreateSession(ctx context.Context, s Session) error

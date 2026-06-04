@@ -58,6 +58,19 @@ func (m *memStore) GetAccountByEmail(_ context.Context, email string) (store.Acc
 	return a, nil
 }
 
+func (m *memStore) SetAccountPublicKey(_ context.Context, accountID string, pubKey []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for email, a := range m.accounts {
+		if a.ID == accountID {
+			a.PublicKey = pubKey
+			m.accounts[email] = a
+			return nil
+		}
+	}
+	return store.ErrNotFound
+}
+
 func (m *memStore) CreateSession(_ context.Context, s store.Session) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -759,5 +772,127 @@ func TestAddMemberUnknownAccountIDRejected(t *testing.T) {
 	rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, body)
 	if rr.Code == http.StatusNoContent {
 		t.Fatalf("expected non-2xx for unknown account_id, got 204")
+	}
+}
+
+// --- Phase 7: account public-key directory tests -------------------------
+
+// TestAccountPublicKeyRoundTrip verifies a client can register its X25519
+// public key and another authenticated client can resolve it by email.
+func TestAccountPublicKeyRoundTrip(t *testing.T) {
+	t.Parallel()
+	h := newTestServer()
+	tok := registerAndToken(t, h, "pk@example.com")
+
+	rr := doReq(t, h, http.MethodPost, "/accounts/public-key", tok,
+		`{"public_key":"`+validPubKey()+`"}`)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("set key status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+
+	inviterTok := registerAndToken(t, h, "inviter@example.com")
+	rr = doReq(t, h, http.MethodGet, "/accounts/lookup?email=pk@example.com", inviterTok, "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("lookup status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var out accountLookupResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode lookup: %v", err)
+	}
+	if out.AccountID == "" {
+		t.Fatal("lookup returned empty account_id")
+	}
+	if out.PublicKey != validPubKey() {
+		t.Fatalf("lookup public_key = %q, want %q", out.PublicKey, validPubKey())
+	}
+}
+
+// TestAccountLookupRequiresAuth ensures the directory is not anonymously
+// queryable.
+func TestAccountLookupRequiresAuth(t *testing.T) {
+	t.Parallel()
+	h := newTestServer()
+	rr := doReq(t, h, http.MethodGet, "/accounts/lookup?email=x@example.com", "", "")
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rr.Code)
+	}
+}
+
+// TestAccountLookupUnknownEmail returns 404 for an unknown email, and also for
+// an account that has not yet registered a public key (indistinguishable).
+func TestAccountLookupUnknownEmail(t *testing.T) {
+	t.Parallel()
+	h := newTestServer()
+	tok := registerAndToken(t, h, "known@example.com")
+
+	rr := doReq(t, h, http.MethodGet, "/accounts/lookup?email=ghost@example.com", tok, "")
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("unknown email status = %d, want 404", rr.Code)
+	}
+
+	// Registered but no public key yet -> also 404.
+	rr = doReq(t, h, http.MethodGet, "/accounts/lookup?email=known@example.com", tok, "")
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("no-key status = %d, want 404", rr.Code)
+	}
+}
+
+// TestSetPublicKeyRejectsBadLength enforces the 32-byte X25519 size.
+func TestSetPublicKeyRejectsBadLength(t *testing.T) {
+	t.Parallel()
+	h := newTestServer()
+	tok := registerAndToken(t, h, "badkey@example.com")
+	short := base64.StdEncoding.EncodeToString([]byte("too-short"))
+	rr := doReq(t, h, http.MethodPost, "/accounts/public-key", tok,
+		`{"public_key":"`+short+`"}`)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rr.Code)
+	}
+}
+
+// TestGetMemberWrappedKeyOwnOnly verifies a member can read only their own
+// wrapped key, never another member's.
+func TestGetMemberWrappedKeyOwnOnly(t *testing.T) {
+	t.Parallel()
+	h := newSQLiteTestServer(t)
+
+	ownerTok := registerAndTokenOn(t, h, "wkowner@example.com")
+	teamID := createTeam(t, h, ownerTok, "Acme")
+
+	// Register the invitee and capture their account ID via lookup.
+	inviteeTok := registerAndTokenOn(t, h, "wkinvitee@example.com")
+	if rr := doReq(t, h, http.MethodPost, "/accounts/public-key", inviteeTok,
+		`{"public_key":"`+validPubKey()+`"}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("invitee set key status = %d", rr.Code)
+	}
+	rr := doReq(t, h, http.MethodGet, "/accounts/lookup?email=wkinvitee@example.com", ownerTok, "")
+	var look accountLookupResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &look); err != nil {
+		t.Fatalf("decode lookup: %v", err)
+	}
+
+	wrapped := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 80))
+	addBody := `{"account_id":"` + look.AccountID + `","public_key":"` + validPubKey() +
+		`","wrapped_key":"` + wrapped + `","role":"member"}`
+	if rr := doReq(t, h, http.MethodPost, "/teams/"+teamID+"/members", ownerTok, addBody); rr.Code != http.StatusNoContent {
+		t.Fatalf("add member status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+
+	// Invitee fetches their own key: 200.
+	rr = doReq(t, h, http.MethodGet, "/teams/"+teamID+"/members/"+look.AccountID+"/key", inviteeTok, "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("own key status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	var keyResp struct {
+		WrappedKey string `json:"wrapped_key"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &keyResp); err != nil || keyResp.WrappedKey != wrapped {
+		t.Fatalf("own key resp = %s err = %v", rr.Body.String(), err)
+	}
+
+	// Owner tries to fetch the invitee's key: 403 (own-only).
+	rr = doReq(t, h, http.MethodGet, "/teams/"+teamID+"/members/"+look.AccountID+"/key", ownerTok, "")
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("cross-member key status = %d, want 403", rr.Code)
 	}
 }

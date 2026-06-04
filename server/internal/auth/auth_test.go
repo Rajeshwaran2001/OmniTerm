@@ -44,6 +44,19 @@ func (m *memStore) GetAccountByEmail(_ context.Context, email string) (store.Acc
 	return a, nil
 }
 
+func (m *memStore) SetAccountPublicKey(_ context.Context, accountID string, pubKey []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for email, a := range m.accounts {
+		if a.ID == accountID {
+			a.PublicKey = pubKey
+			m.accounts[email] = a
+			return nil
+		}
+	}
+	return store.ErrNotFound
+}
+
 func (m *memStore) CreateSession(_ context.Context, s store.Session) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

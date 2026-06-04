@@ -39,6 +39,17 @@ type Vault struct {
 	masterKey []byte
 	salt      []byte
 	filePath  string
+
+	// lockListeners are invoked (in registration order) when the vault is
+	// locked, so dependents can zero any derived key material they cache in
+	// memory (e.g. TeamManager's decrypted content keys).
+	lockListeners []func()
+}
+
+// OnLock registers a callback to run when the vault is locked. It is not safe
+// for concurrent registration; call it only during startup wiring.
+func (v *Vault) OnLock(fn func()) {
+	v.lockListeners = append(v.lockListeners, fn)
 }
 
 func NewVault() *Vault {
@@ -152,4 +163,7 @@ func (v *Vault) Lock() {
 		v.salt[i] = 0
 	}
 	v.salt = nil
+	for _, fn := range v.lockListeners {
+		fn()
+	}
 }

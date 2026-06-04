@@ -22,6 +22,8 @@ func main() {
 	vncManager := NewVncManager()
 	scanner := NewNetworkScanner()
 	syncManager := NewSyncManager(vault, db)
+	teamManager := NewTeamManager(syncManager, db, vault)
+	vault.OnLock(teamManager.Lock)
 
 	err := wails.Run(&options.App{
 		Title:  "OmniTerm",
@@ -40,6 +42,7 @@ func main() {
 			vncManager.startup(ctx)
 			scanner.startup(ctx)
 			syncManager.startup(ctx)
+			teamManager.startup(ctx)
 		},
 		Bind: []interface{}{
 			app,
@@ -51,6 +54,7 @@ func main() {
 			vncManager,
 			scanner,
 			syncManager,
+			teamManager,
 		},
 	})
 

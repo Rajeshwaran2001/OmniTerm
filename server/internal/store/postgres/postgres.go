@@ -36,6 +36,11 @@ func (s *PostgresStore) GetAccountByEmail(ctx context.Context, email string) (st
 	return store.Account{}, ErrNotImplemented
 }
 
+// SetAccountPublicKey is not implemented.
+func (s *PostgresStore) SetAccountPublicKey(ctx context.Context, accountID string, pubKey []byte) error {
+	return ErrNotImplemented
+}
+
 // CreateSession is not implemented.
 func (s *PostgresStore) CreateSession(ctx context.Context, sess store.Session) error {
 	return ErrNotImplemented

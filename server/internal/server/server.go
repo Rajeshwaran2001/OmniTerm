@@ -52,12 +52,19 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/sync/pull", s.handleSyncPull)
 		r.Delete("/sync/items/{id}", s.handleSyncDelete)
 
+		// Account public-key directory (Phase 7). Lets a client publish its
+		// X25519 public key and look up an invitee's by email.
+		r.Get("/accounts/me", s.handleMe)
+		r.Post("/accounts/public-key", s.handleSetPublicKey)
+		r.Get("/accounts/lookup", s.handleLookupAccount)
+
 		// Team routes (Phase 7).
 		r.Post("/teams", s.handleCreateTeam)
 		r.Get("/teams", s.handleListTeams)
 		r.Delete("/teams/{teamID}", s.handleDeleteTeam)
 		r.Post("/teams/{teamID}/members", s.handleAddMember)
 		r.Get("/teams/{teamID}/members", s.handleListMembers)
+		r.Get("/teams/{teamID}/members/{accountID}/key", s.handleGetMemberWrappedKey)
 		r.Patch("/teams/{teamID}/members/{accountID}", s.handleUpdateMemberRole)
 		r.Delete("/teams/{teamID}/members/{accountID}", s.handleRemoveMember)
 		r.Post("/teams/{teamID}/vaults", s.handleCreateTeamVault)

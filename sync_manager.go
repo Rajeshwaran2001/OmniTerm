@@ -407,6 +407,31 @@ func (s *SyncManager) get(url, token string) (*http.Response, error) {
 	return s.client.Do(req)
 }
 
+// patch issues a JSON PATCH with a Bearer token.
+func (s *SyncManager) patch(url, token string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(s.requestContext(), http.MethodPatch, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return s.client.Do(req)
+}
+
+// delete issues a DELETE with a Bearer token.
+func (s *SyncManager) delete(url, token string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(s.requestContext(), http.MethodDelete, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return s.client.Do(req)
+}
+
 // requestContext returns the manager context when set, otherwise a background
 // context (e.g. in unit tests where startup is not invoked).
 func (s *SyncManager) requestContext() context.Context {

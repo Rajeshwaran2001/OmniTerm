@@ -314,6 +314,30 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string][]memberResponse{"members": out})
 }
 
+// handleGetMemberWrappedKey returns the caller's own wrapped content key for a
+// team. A member may fetch ONLY their own key: the wrapped key is per-recipient
+// and meaningless to anyone else, but returning another member's wrapped key
+// would leak metadata, so the path accountID must equal the caller's.
+func (s *Server) handleGetMemberWrappedKey(w http.ResponseWriter, r *http.Request) {
+	teamID := chi.URLParam(r, "teamID")
+	targetID := chi.URLParam(r, "accountID")
+	member, ok := s.requireMember(w, r, teamID)
+	if !ok {
+		return
+	}
+	if targetID != member.AccountID {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if len(member.WrappedKey) == 0 {
+		writeError(w, http.StatusNotFound, "no wrapped key for this member")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"wrapped_key": base64.StdEncoding.EncodeToString(member.WrappedKey),
+	})
+}
+
 // handleUpdateMemberRole changes a member's role. Owner/admin only; no
 // self-escalation. Demoting the sole owner is rejected with 409.
 func (s *Server) handleUpdateMemberRole(w http.ResponseWriter, r *http.Request) {
