@@ -21,6 +21,7 @@ func main() {
 	rdpManager := NewRdpManager()
 	vncManager := NewVncManager()
 	scanner := NewNetworkScanner()
+	syncManager := NewSyncManager(vault, db)
 
 	err := wails.Run(&options.App{
 		Title:  "OmniTerm",
@@ -38,6 +39,7 @@ func main() {
 			rdpManager.startup(ctx)
 			vncManager.startup(ctx)
 			scanner.startup(ctx)
+			syncManager.startup(ctx)
 		},
 		Bind: []interface{}{
 			app,
@@ -48,6 +50,7 @@ func main() {
 			rdpManager,
 			vncManager,
 			scanner,
+			syncManager,
 		},
 	})
 
