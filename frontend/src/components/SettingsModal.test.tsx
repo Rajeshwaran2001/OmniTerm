@@ -13,6 +13,16 @@ vi.mock('../lib/accent', () => ({
   DEFAULT_ACCENT: '#19b6b9',
 }));
 
+vi.mock('../../wailsjs/go/main/SyncManager', () => ({
+  Login: vi.fn().mockResolvedValue(undefined),
+  Register: vi.fn().mockResolvedValue(undefined),
+  Logout: vi.fn().mockResolvedValue(undefined),
+  Push: vi.fn().mockResolvedValue(undefined),
+  SyncStatus: vi
+    .fn()
+    .mockResolvedValue({ connected: false, email: '', server_url: '', last_sync_at: 0 }),
+}));
+
 import * as VaultBindings from '../../wailsjs/go/main/Vault';
 
 function renderWithToast(onClose = vi.fn(), theme: 'dark' | 'light' = 'dark'): ReturnType<typeof render> {

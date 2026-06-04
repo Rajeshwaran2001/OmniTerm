@@ -7,6 +7,16 @@ vi.mock('../../wailsjs/go/main/Vault', () => ({
   KeychainClear: vi.fn(() => Promise.resolve()),
 }));
 
+vi.mock('../../wailsjs/go/main/SyncManager', () => ({
+  Login: vi.fn(() => Promise.resolve()),
+  Register: vi.fn(() => Promise.resolve()),
+  Logout: vi.fn(() => Promise.resolve()),
+  Push: vi.fn(() => Promise.resolve()),
+  SyncStatus: vi.fn(() =>
+    Promise.resolve({ connected: false, email: '', server_url: '', last_sync_at: 0 }),
+  ),
+}));
+
 vi.mock('../lib/accent', () => ({
   applyAccent: vi.fn(),
   DEFAULT_ACCENT: '#19b6b9',

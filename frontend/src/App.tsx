@@ -8,6 +8,7 @@ import ProfileEditor from './components/ProfileEditor';
 import SettingsModal from './components/SettingsModal';
 import KeychainView from './components/KeychainView';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
+import { SyncStatusIndicator } from './components/SyncStatusIndicator';
 import {
   Moon,
   Sun,
@@ -172,6 +173,8 @@ export default function App(): JSX.Element {
         />
 
         <div className="sidebar-footer">
+          <SyncStatusIndicator />
+
           <button className="theme-toggle" onClick={toggleTheme} aria-label="Toggle theme">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>

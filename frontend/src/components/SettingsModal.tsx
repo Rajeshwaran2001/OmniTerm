@@ -2,11 +2,27 @@ import { useState, useEffect } from 'react';
 import { Save } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
+import { PasswordInput } from '../ui/PasswordInput';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
 import { applyAccent, DEFAULT_ACCENT } from '../lib/accent';
 import { KeychainAvailable, KeychainClear } from '../../wailsjs/go/main/Vault';
+import {
+  Login,
+  Register,
+  Logout,
+  Push,
+  SyncStatus,
+} from '../../wailsjs/go/main/SyncManager';
 import styles from './SettingsModal.module.css';
+
+interface SyncState {
+  connected: boolean;
+  email: string;
+  serverURL: string;
+}
+
+const EMPTY_SYNC: SyncState = { connected: false, email: '', serverURL: '' };
 
 interface SettingsModalProps {
   onClose: () => void;
@@ -17,11 +33,26 @@ export default function SettingsModal({ onClose, theme }: SettingsModalProps): J
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
   const [keychainAvailable, setKeychainAvailable] = useState(false);
   const [keychainClearing, setKeychainClearing] = useState(false);
+  const [sync, setSync] = useState<SyncState>(EMPTY_SYNC);
+  const [serverURL, setServerURL] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const { addToast } = useToast();
 
   useEffect(() => {
     KeychainAvailable()
       .then(setKeychainAvailable)
+      .catch(console.error);
+    SyncStatus()
+      .then((status) =>
+        setSync({
+          connected: status.connected,
+          email: status.email,
+          serverURL: status.server_url,
+        }),
+      )
       .catch(console.error);
   }, []);
 
@@ -40,6 +71,45 @@ export default function SettingsModal({ onClose, theme }: SettingsModalProps): J
       addToast(`Failed to clear keychain: ${String(err)}`, 'error');
     } finally {
       setKeychainClearing(false);
+    }
+  };
+
+  const handleConnect = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      try {
+        await Login(serverURL, email, password);
+      } catch {
+        // No existing account on this server — register a new one.
+        await Register(serverURL, email, password);
+      }
+      await Push();
+      setSync({ connected: true, email, serverURL });
+      setPassword('');
+      addToast('Connected to sync server and uploaded vault.', 'success');
+    } catch (err: unknown) {
+      setSyncError(String(err));
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleDisconnect = async (): Promise<void> => {
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      await Logout();
+      setSync(EMPTY_SYNC);
+      setServerURL('');
+      setEmail('');
+      setPassword('');
+      addToast('Disconnected from sync server.', 'success');
+    } catch (err: unknown) {
+      setSyncError(String(err));
+    } finally {
+      setSyncBusy(false);
     }
   };
 
@@ -91,6 +161,74 @@ export default function SettingsModal({ onClose, theme }: SettingsModalProps): J
           </Button>
         </div>
       )}
+
+      <section className={styles.syncSection}>
+        <span className={styles.syncTitle}>Sync Server</span>
+
+        {sync.connected ? (
+          <span className={styles.syncStatus}>
+            Connected as <span className={styles.syncMono}>{sync.email}</span>
+            {' · '}
+            <span className={styles.syncMono}>{sync.serverURL}</span>
+          </span>
+        ) : (
+          <span className={styles.syncStatus}>Not connected</span>
+        )}
+
+        {!sync.connected && (
+          <form id="sync-form" className={styles.syncForm} onSubmit={handleConnect}>
+            <Input
+              label="Server URL"
+              value={serverURL}
+              onChange={(e) => setServerURL(e.target.value)}
+              placeholder="https://sync.example.com"
+              required
+            />
+            <Input
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+            <PasswordInput
+              label="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </form>
+        )}
+
+        {syncError && (
+          <span className={styles.syncError} role="alert">
+            {syncError}
+          </span>
+        )}
+
+        <div className={styles.syncActions}>
+          {sync.connected ? (
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={syncBusy}
+              onClick={handleDisconnect}
+            >
+              Disconnect
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              form="sync-form"
+              variant="primary"
+              size="sm"
+              isLoading={syncBusy}
+            >
+              Connect
+            </Button>
+          )}
+        </div>
+      </section>
     </Modal>
   );
 }
