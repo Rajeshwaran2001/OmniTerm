@@ -14,6 +14,9 @@ import { LaunchFull as LaunchRdp } from '../../wailsjs/go/main/RdpManager';
 import { Launch as LaunchVnc } from '../../wailsjs/go/main/VncManager';
 import { main } from '../../wailsjs/go/models';
 
+const TAB_MIN_WIDTH = 150;
+const TAB_MAX_WIDTH = 220;
+
 interface TabsProps {
   pendingProfile?: main.SessionProfile | null;
   profileTrigger?: number;
@@ -248,8 +251,8 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     color: active ? 'var(--text-primary)' : 'var(--text-muted)',
     fontSize: 'var(--font-size-sm)',
     cursor: 'pointer',
-    minWidth: 150,
-    maxWidth: 220,
+    minWidth: TAB_MIN_WIDTH,
+    maxWidth: TAB_MAX_WIDTH,
   });
 
   const activeSessions: TelemetrySession[] = tabs
