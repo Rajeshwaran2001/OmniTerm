@@ -85,12 +85,20 @@ the relevant reviewer agent.
              EventsOn unsubscribe fix); TunnelsPanel badge px → tokens; Tabs.tsx
              named constants; VaultUnlock stories; HostKeyPrompt tests (5 tests).
              67 frontend tests passing.
-- Phase 6 ✅ Sync server scaffold: server/ (github.com/omniterm/server, own go.mod,
-            AGPLv3). Chi router, /health, POST /auth/register + /auth/login.
-            Store interface, SQLite backend (self-host), Postgres stub. Zero-knowledge
-            auth: auth_key split (§6.2), server-side Argon2id re-hash, timing-safe
-            unknown-email path (dummy Argon2id work). docker-compose + Dockerfile.
-            Security-reviewer APPROVED after H-1 timing-oracle fix.
+- Phase 6 ✅ Complete zero-knowledge sync:
+            Server: Chi router, /health, /auth/{register,login}, /sync/{push,pull},
+            DELETE /sync/items/{id}. VaultItem store (SQLite + Postgres stub).
+            Bearer-token auth middleware, account-scoped delete, 1 MiB push cap.
+            Security-reviewer APPROVED (no CRITICAL/HIGH).
+            Client: SyncManager (sync_manager.go) — Argon2id key split (§6.2):
+            "omniterm-auth:"+password+authSalt → auth key (sent); vault salt → enc key
+            (never sent). requireHTTPS enforcement (loopback exemption). Session token
+            encrypted at rest with vault key. atomic config writes (0600). Push/Pull
+            offline-safe. Security-reviewer APPROVED after H-1 (HTTPS) + M-1 (body
+            zeroing) fixes. Wired in main.go.
+            UI: SyncStatusIndicator (sidebar, polls 30s, Push/Pull buttons, error
+            alerts); SettingsModal sync section (connect/disconnect form).
+            100 frontend tests + 12 Go sync tests passing.
 - UI pending items ✅ (2026-06-04):
   - TransferQueue component (EventsOn, ProgressBar, Dismiss, Clear completed;
     replaces inline SftpBrowser queue; 8 tests). Code-reviewer APPROVED.
