@@ -8,6 +8,7 @@ import {
 import { Button } from '../../ui/Button';
 import { Select } from '../../ui/Select';
 import { RoleBadge } from '../../ui/RoleBadge';
+import { ConfirmModal } from '../../ui/ConfirmModal';
 import { useToast } from '../../ui/Toast';
 import { canManage, ASSIGNABLE_ROLES, ROLE_LABELS } from '../../lib/teamRoles';
 import type { TeamRole } from '../../lib/teamRoles';
@@ -47,6 +48,7 @@ export function MemberList({ teamID, actorRole }: MemberListProps): JSX.Element 
   const [members, setMembers] = useState<Member[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setIsLoading(true);
@@ -86,7 +88,7 @@ export function MemberList({ teamID, actorRole }: MemberListProps): JSX.Element 
 
   const handleRemove = useCallback(
     async (memberID: string): Promise<void> => {
-      if (!window.confirm(`Remove ${memberID} from this team?`)) return;
+      setPendingRemove(null);
       try {
         await RemoveMember(teamID, memberID);
         await load();
@@ -179,7 +181,7 @@ export function MemberList({ teamID, actorRole }: MemberListProps): JSX.Element 
                   variant="danger"
                   size="sm"
                   leftIcon={<Trash2 size={14} />}
-                  onClick={() => void handleRemove(member.accountID)}
+                  onClick={() => setPendingRemove(member.accountID)}
                 >
                   Remove
                 </Button>
@@ -188,6 +190,16 @@ export function MemberList({ teamID, actorRole }: MemberListProps): JSX.Element 
           </div>
         );
       })}
+
+      <ConfirmModal
+        isOpen={pendingRemove !== null}
+        title="Remove member"
+        message={`Remove ${pendingRemove} from this team?`}
+        confirmLabel="Remove"
+        danger
+        onConfirm={() => pendingRemove && void handleRemove(pendingRemove)}
+        onCancel={() => setPendingRemove(null)}
+      />
     </div>
   );
 }

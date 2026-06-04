@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Users, X, UserPlus, Plus } from 'lucide-react';
 import { GetTeams, CreateTeam } from '../../../wailsjs/go/main/TeamManager';
+import { SyncStatus } from '../../../wailsjs/go/main/SyncManager';
 import { MemberList } from '../MemberList';
 import { AuditLogTable } from '../AuditLogTable';
 import { ShareSheet } from '../ShareSheet';
+import { PromptModal } from '../../ui/PromptModal';
 import { useToast } from '../../ui/Toast';
 import type { TeamRole } from '../../lib/teamRoles';
 import styles from './TeamsSidebar.module.css';
@@ -25,7 +27,11 @@ export function TeamsSidebar(): JSX.Element {
   const [selectedTeam, setSelectedTeam] = useState<TeamEntry | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('members');
   const [showInvite, setShowInvite] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [isSyncConnected, setIsSyncConnected] = useState(false);
+
+  const SYNC_REQUIRED_MSG = 'Connect to a sync server first (Settings → Sync) to create teams.';
 
   // Actor role: for v0.7 we default to owner for UI purposes — the server
   // enforces the actual role. A follow-up can fetch the real role from the
@@ -43,16 +49,36 @@ export function TeamsSidebar(): JSX.Element {
     }
   }, []);
 
+  const refreshSyncStatus = useCallback(async (): Promise<boolean> => {
+    try {
+      const s = await SyncStatus();
+      setIsSyncConnected(s.connected);
+      return s.connected;
+    } catch {
+      setIsSyncConnected(false);
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     void loadTeams();
-  }, [loadTeams]);
+    void refreshSyncStatus();
+  }, [loadTeams, refreshSyncStatus]);
 
-  const handleCreateTeam = async (): Promise<void> => {
-    const name = window.prompt('New team name:');
-    if (!name?.trim()) return;
+  // Open the create dialog only when sync is usable; otherwise guide the user.
+  const handleCreateClick = async (): Promise<void> => {
+    if (await refreshSyncStatus()) {
+      setShowCreate(true);
+    } else {
+      addToast(SYNC_REQUIRED_MSG, 'error');
+    }
+  };
+
+  const handleCreateTeam = async (name: string): Promise<void> => {
+    setShowCreate(false);
     setIsCreating(true);
     try {
-      await CreateTeam(name.trim());
+      await CreateTeam(name);
       await loadTeams();
     } catch (err: unknown) {
       addToast(String(err), 'error');
@@ -61,6 +87,18 @@ export function TeamsSidebar(): JSX.Element {
     }
   };
 
+  const createModal = (
+    <PromptModal
+      isOpen={showCreate}
+      title="Create team"
+      label="Team name"
+      placeholder="My team"
+      confirmLabel="Create"
+      onSubmit={handleCreateTeam}
+      onCancel={() => setShowCreate(false)}
+    />
+  );
+
   if (teams.length === 0 && !isCreating) {
     return (
       <div className={styles.section}>
@@ -68,28 +106,33 @@ export function TeamsSidebar(): JSX.Element {
           <h3 className={styles.sectionTitle}>Teams</h3>
           <button
             className={styles.iconBtn}
-            onClick={handleCreateTeam}
+            onClick={() => void handleCreateClick()}
             aria-label="Create team"
-            title="Create team"
+            title={isSyncConnected ? 'Create team' : SYNC_REQUIRED_MSG}
           >
             <Plus size={14} />
           </button>
         </div>
+        {!isSyncConnected && (
+          <p className={styles.hint}>Connect a sync server in Settings to use teams.</p>
+        )}
+        {createModal}
       </div>
     );
   }
 
   return (
     <>
+      {createModal}
       <div className={styles.section}>
         <div className={styles.header}>
           <h3 className={styles.sectionTitle}>Teams</h3>
           <button
             className={styles.iconBtn}
-            onClick={handleCreateTeam}
+            onClick={() => void handleCreateClick()}
             disabled={isCreating}
             aria-label="Create team"
-            title="Create team"
+            title={isSyncConnected ? 'Create team' : SYNC_REQUIRED_MSG}
           >
             <Plus size={14} />
           </button>

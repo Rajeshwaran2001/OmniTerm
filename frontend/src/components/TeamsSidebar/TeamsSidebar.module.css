@@ -19,6 +19,13 @@
   letter-spacing: 0.06em;
 }
 
+.hint {
+  margin: var(--space-8) 0 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-snug);
+  color: var(--text-muted);
+}
+
 .teamRow {
   display: flex;
   align-items: center;

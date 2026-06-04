@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { ITheme } from '@xterm/xterm';
-import { Terminal, Monitor, X, Play, Plus, ChevronDown } from 'lucide-react';
+import { Terminal, Monitor, X, Play, Plus, ChevronDown, GitBranch, FolderTree } from 'lucide-react';
 import TerminalTab from './TerminalTab';
 import SftpBrowser from './SftpBrowser';
 import { TunnelsPanel } from './TunnelsPanel';
@@ -67,6 +67,9 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
   const [isDashboardOpen, setIsDashboardOpen] = useState<boolean>(false);
   const [termTheme, setTermTheme] = useState<ITheme | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
+  // Side panels start collapsed; the rail toggles them per session view.
+  const [isTunnelsOpen, setIsTunnelsOpen] = useState<boolean>(false);
+  const [isSftpOpen, setIsSftpOpen] = useState<boolean>(false);
 
   const setTabField = (id: string, updates: Partial<TabSession>) => {
     setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
@@ -255,6 +258,19 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     maxWidth: TAB_MAX_WIDTH,
   });
 
+  const railButtonStyle = (active: boolean): React.CSSProperties => ({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 36,
+    height: 36,
+    background: active ? 'var(--surface-base)' : 'transparent',
+    border: 'none',
+    borderLeft: active ? '2px solid var(--accent)' : '2px solid transparent',
+    color: active ? 'var(--accent)' : 'var(--text-muted)',
+    cursor: 'pointer',
+  });
+
   const activeSessions: TelemetrySession[] = tabs
     .filter((t) => t.connected)
     .map((t) => ({ connID: t.id, hostname: t.host ?? t.title }));
@@ -426,8 +442,38 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
                     onDisconnect={() => handleDisconnect(t.id, { stopPropagation: () => {} } as React.MouseEvent)}
                   />
                 </div>
-                <TunnelsPanel connID={t.id} />
-                <SftpBrowser connID={t.id} />
+                {isTunnelsOpen && <TunnelsPanel connID={t.id} />}
+                {isSftpOpen && <SftpBrowser connID={t.id} />}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    flex: 'none',
+                    borderLeft: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--surface-card)',
+                    paddingTop: 'var(--space-4)',
+                    gap: 'var(--space-4)',
+                  }}
+                >
+                  <button
+                    style={railButtonStyle(isTunnelsOpen)}
+                    onClick={() => setIsTunnelsOpen((o) => !o)}
+                    aria-label="Toggle tunnels panel"
+                    aria-pressed={isTunnelsOpen}
+                    title="Tunnels"
+                  >
+                    <GitBranch size={16} />
+                  </button>
+                  <button
+                    style={railButtonStyle(isSftpOpen)}
+                    onClick={() => setIsSftpOpen((o) => !o)}
+                    aria-label="Toggle file browser panel"
+                    aria-pressed={isSftpOpen}
+                    title="Files (SFTP)"
+                  >
+                    <FolderTree size={16} />
+                  </button>
+                </div>
               </>
             )}
           </div>

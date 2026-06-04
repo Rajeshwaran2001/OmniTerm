@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { Folder, File, ArrowUp, RefreshCw, Upload, Download, Trash2, FolderPlus, Pencil } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
+import { PromptModal } from '../ui/PromptModal';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { TransferQueue } from './TransferQueue';
 import {
   ListDirectory,
@@ -23,6 +25,9 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
   const [files, setFiles] = useState<main.FileInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [showMkdir, setShowMkdir] = useState(false);
+  const [showRename, setShowRename] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   const { addToast } = useToast();
 
   const loadDir = useCallback(
@@ -83,7 +88,7 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
 
   const handleDelete = async () => {
     if (!selected) return;
-    if (!confirm(`Delete "${selected}"? This cannot be undone.`)) return;
+    setShowDelete(false);
     try {
       await DeleteRemoteFile(connID, fullPath(selected));
       addToast(`Deleted ${selected}.`, 'info');
@@ -93,10 +98,10 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
     }
   };
 
-  const handleRename = async () => {
+  const handleRename = async (newName: string) => {
     if (!selected) return;
-    const newName = prompt('Rename to:', selected);
-    if (!newName || newName === selected) return;
+    setShowRename(false);
+    if (newName === selected) return;
     try {
       await RenameRemoteFile(connID, fullPath(selected), fullPath(newName));
       loadDir(path);
@@ -105,9 +110,8 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
     }
   };
 
-  const handleMkdir = async () => {
-    const name = prompt('New folder name:');
-    if (!name) return;
+  const handleMkdir = async (name: string) => {
+    setShowMkdir(false);
     try {
       await MakeRemoteDirectory(connID, fullPath(name));
       loadDir(path);
@@ -133,16 +137,16 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
         <Button variant="ghost" size="sm" iconOnly aria-label="Upload" onClick={handleUpload} disabled={loading}>
           <Upload size={14} />
         </Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label="New folder" onClick={handleMkdir} disabled={loading}>
+        <Button variant="ghost" size="sm" iconOnly aria-label="New folder" onClick={() => setShowMkdir(true)} disabled={loading}>
           <FolderPlus size={14} />
         </Button>
         <Button variant="ghost" size="sm" iconOnly aria-label="Download" onClick={handleDownload} disabled={!canDownload}>
           <Download size={14} />
         </Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label="Rename" onClick={handleRename} disabled={!selected}>
+        <Button variant="ghost" size="sm" iconOnly aria-label="Rename" onClick={() => setShowRename(true)} disabled={!selected}>
           <Pencil size={14} />
         </Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label="Delete" onClick={handleDelete} disabled={!selected}
+        <Button variant="ghost" size="sm" iconOnly aria-label="Delete" onClick={() => setShowDelete(true)} disabled={!selected}
           style={{ color: selected ? 'var(--danger)' : undefined }}>
           <Trash2 size={14} />
         </Button>
@@ -169,6 +173,34 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
       </ul>
 
       <TransferQueue connID={connID} onTransferComplete={handleTransferComplete} />
+
+      <PromptModal
+        isOpen={showMkdir}
+        title="New folder"
+        label="Folder name"
+        placeholder="folder-name"
+        confirmLabel="Create"
+        onSubmit={handleMkdir}
+        onCancel={() => setShowMkdir(false)}
+      />
+      <PromptModal
+        isOpen={showRename}
+        title="Rename"
+        label="New name"
+        defaultValue={selected ?? ''}
+        confirmLabel="Rename"
+        onSubmit={handleRename}
+        onCancel={() => setShowRename(false)}
+      />
+      <ConfirmModal
+        isOpen={showDelete}
+        title="Delete"
+        message={`Delete "${selected}"? This cannot be undone.`}
+        confirmLabel="Delete"
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => setShowDelete(false)}
+      />
     </div>
   );
 }
