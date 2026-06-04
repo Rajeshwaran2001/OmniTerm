@@ -108,7 +108,19 @@ the relevant reviewer agent.
   - Batch stories/tests: all 11 components now have co-located stories;
     KeychainView, TunnelsPanel, SftpBrowser, SettingsModal also have tests.
     96 frontend tests passing. Code-reviewer APPROVED.
-- UI-1..UI-4 formal phases, Phases 7–8: not started.
+- Phase 7 ✅ Team vaults, RBAC, audit log (server-side only):
+            Store: Role type (owner/admin/member/read-only), Team, TeamMember,
+            TeamVault, AuditEvent; 14 new Store methods; SQLite schema with
+            FK enforcement (?_foreign_keys=on — H-2 fix).
+            RBAC (internal/rbac/): pure rank-based helpers; CanManageRole uses
+            strict rank[target] < rank[actor] (H-1 fix: peer-demotion bypass).
+            HTTP: /teams CRUD, /teams/:id/members (add/list/patch/delete),
+            /teams/:id/vaults, /teams/:id/audit. accountID always from auth
+            context. Member removal bumps content_key_version. Last-owner
+            removal/demotion → 409. Audit events metadata-only.
+            Security-reviewer APPROVED after H-1 (peer-demotion) + H-2
+            (FK enforcement / phantom public-key injection) fixes.
+- UI-1..UI-4 formal phases, Phase 8: not started.
 
 ## Workflow
 Main session = tech lead: plan from the roadmap, delegate to specialist subagents, review.
