@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OmniTerm
+Comment=Local-first remote-access workbench for SSH, SFTP, RDP and network tools
+Exec=OmniTerm
+Icon=OmniTerm
+Categories=Network;System;Utility;
+Terminal=false
+StartupWMClass=OmniTerm

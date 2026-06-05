@@ -1,0 +1,39 @@
+# nfpm config for building .deb and .rpm packages from the Wails binary.
+# Version and architecture are injected via environment variables by CI:
+#   PKG_VERSION (e.g. 1.2.3, without the leading "v")
+#   PKG_ARCH    (amd64 | arm64)
+# Run: nfpm package --config build/linux/nfpm.yaml --packager deb|rpm --target <dir>
+name: omniterm
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION}
+section: net
+priority: optional
+maintainer: Rajeshwaran <rajeshwaran1718@gmail.com>
+description: |
+  Local-first remote-access workbench for SSH, SFTP, RDP and network tools,
+  with an optional zero-knowledge sync server.
+vendor: OmniTerm
+license: MIT
+
+contents:
+  - src: ./build/bin/OmniTerm
+    dst: /usr/bin/OmniTerm
+    file_info:
+      mode: 0755
+  - src: ./build/linux/OmniTerm.desktop
+    dst: /usr/share/applications/OmniTerm.desktop
+  - src: ./build/appicon.png
+    dst: /usr/share/icons/hicolor/512x512/apps/OmniTerm.png
+
+# Runtime dependencies differ by packaging system / distro. These match a build
+# linked against webkit2gtk-4.0 (Ubuntu 22.04 / Debian bookworm baseline).
+overrides:
+  deb:
+    depends:
+      - libgtk-3-0
+      - libwebkit2gtk-4.0-37
+  rpm:
+    depends:
+      - gtk3
+      - webkit2gtk4.0
