@@ -147,10 +147,9 @@ jobs:
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
           export PATH="$PATH:$(go env GOPATH)/bin"
           export PKG_VERSION="${RELEASE_VERSION#v}"
-          nfpm package --config build/linux/nfpm.yaml --packager deb --target ./pkgs/
-          nfpm package --config build/linux/nfpm.yaml --packager rpm --target ./pkgs/
-          mv ./pkgs/*.deb ${{ matrix.artifact_name }}.deb
-          mv ./pkgs/*.rpm ${{ matrix.artifact_name }}.rpm
+          # --target is an output file path (not a directory) in this nfpm version.
+          nfpm package --config build/linux/nfpm.yaml --packager deb --target ${{ matrix.artifact_name }}.deb
+          nfpm package --config build/linux/nfpm.yaml --packager rpm --target ${{ matrix.artifact_name }}.rpm
 
       - name: Build AppImage
         if: runner.os == 'Linux'
