@@ -49,12 +49,15 @@ describe('KeychainView', () => {
 
   it('calls DeleteKey when the delete button is clicked and user confirms', async () => {
     (DatabaseBindings.ListKeys as ReturnType<typeof vi.fn>).mockResolvedValue(MOCK_KEYS);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderWithToast();
     await waitFor(() => expect(screen.getByText('homelab')).toBeTruthy());
 
     const deleteButtons = screen.getAllByRole('button', { name: /delete key/i });
     fireEvent.click(deleteButtons[0]);
+
+    // Confirm in the dialog.
+    await waitFor(() => expect(screen.getByText(/cannot be undone/i)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /^delete$/i }));
 
     await waitFor(() =>
       expect(DatabaseBindings.DeleteKey as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('key-1'),

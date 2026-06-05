@@ -1,18 +1,26 @@
 import { useState, useEffect } from 'react';
 import type { ITheme } from '@xterm/xterm';
-import { Terminal, Monitor, X, Play, Plus, ChevronDown, GitBranch, FolderTree } from 'lucide-react';
+import { Terminal, Monitor, X, Play, Plus, ChevronDown, GitBranch, FolderTree, Copy, Pencil } from 'lucide-react';
 import TerminalTab from './TerminalTab';
 import SftpBrowser from './SftpBrowser';
 import { TunnelsPanel } from './TunnelsPanel';
 import { TelemetryDashboard, type TelemetrySession } from './TelemetryDashboard';
 import { HostKeyPrompt, type HostKeyInfo } from './HostKeyPrompt';
+import { ConnectionProgress } from './ConnectionProgress';
 import { Input } from '../ui/Input';
 import { PasswordInput } from '../ui/PasswordInput';
 import { Button } from '../ui/Button';
-import { ConnectWithAuth, Disconnect, AddKnownHost } from '../../wailsjs/go/main/SshManager';
+import { PromptModal } from '../ui/PromptModal';
+import { ConnectWithAuth, Disconnect, AddKnownHost, TrustKeyOnce } from '../../wailsjs/go/main/SshManager';
 import { LaunchFull as LaunchRdp } from '../../wailsjs/go/main/RdpManager';
 import { Launch as LaunchVnc } from '../../wailsjs/go/main/VncManager';
 import { main } from '../../wailsjs/go/models';
+import {
+  DEFAULT_FONT_STACK,
+  DEFAULT_THEME_ID,
+  CUSTOM_THEME_ID,
+  getThemeById,
+} from '../lib/builtinThemes';
 
 const TAB_MIN_WIDTH = 150;
 const TAB_MAX_WIDTH = 220;
@@ -36,6 +44,14 @@ export interface TabSession {
   pass?: string;
   fontSize: number;
 }
+
+/** Which side panel (if any) is currently shown next to the terminal. */
+type SidePanel = 'tunnels' | 'sftp' | null;
+
+// The rail is the only side element kept in layout flow; the active panel is an
+// overlay drawer docked to its left edge. Keeping the terminal's width constant
+// means toggling a panel never resizes the PTY (no SIGWINCH / shell redraw).
+const SIDE_RAIL_WIDTH = 40;
 
 const UNKNOWN_HOST_PREFIX = 'UNKNOWN_HOST:';
 const DEFAULT_FONT_SIZE = 14;
@@ -65,11 +81,19 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
   const [activeTabId, setActiveTabId] = useState<string>('quick');
   const [hostKeyInfo, setHostKeyInfo] = useState<HostKeyInfo | null>(null);
   const [isDashboardOpen, setIsDashboardOpen] = useState<boolean>(false);
-  const [termTheme, setTermTheme] = useState<ITheme | null>(null);
+  // Terminal appearance is global to all sessions (matches the imported-theme
+  // model). Defaults come from the built-in theme/font sets.
+  const [termTheme, setTermTheme] = useState<ITheme | null>(getThemeById(DEFAULT_THEME_ID) ?? null);
+  const [termThemeId, setTermThemeId] = useState<string>(DEFAULT_THEME_ID);
+  const [termFontStack, setTermFontStack] = useState<string>(DEFAULT_FONT_STACK);
   const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
-  // Side panels start collapsed; the rail toggles them per session view.
-  const [isTunnelsOpen, setIsTunnelsOpen] = useState<boolean>(false);
-  const [isSftpOpen, setIsSftpOpen] = useState<boolean>(false);
+  // One side panel is shown at a time (or none). The rail toggles between them;
+  // keeping it exclusive avoids cramping the terminal with two fixed columns.
+  const [activeSidePanel, setActiveSidePanel] = useState<SidePanel>(null);
+  const [isSftpFullscreen, setIsSftpFullscreen] = useState<boolean>(false);
+
+  const toggleSidePanel = (panel: Exclude<SidePanel, null>): void =>
+    setActiveSidePanel((current) => (current === panel ? null : panel));
 
   const setTabField = (id: string, updates: Partial<TabSession>) => {
     setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
@@ -86,8 +110,18 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
   };
 
   const handleBroadcastToggle = (): void => setIsBroadcasting((prev) => !prev);
-  const handleThemeImport = (theme: ITheme): void => setTermTheme(theme);
+  const handleThemeImport = (theme: ITheme): void => {
+    setTermTheme(theme);
+    setTermThemeId(CUSTOM_THEME_ID);
+  };
   const handleThemeError = (msg: string): void => console.error('Theme import failed:', msg);
+  const handleThemeSelect = (id: string): void => {
+    const next = getThemeById(id);
+    if (!next) return;
+    setTermTheme(next);
+    setTermThemeId(id);
+  };
+  const handleFontChange = (stack: string): void => setTermFontStack(stack);
 
   const doConnect = async (
     tabId: string,
@@ -180,18 +214,34 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     );
   };
 
+  const resumeAfterHostKey = async (info: HostKeyInfo) => {
+    await doConnect(
+      info.tabId,
+      info.host,
+      info.port,
+      info.user,
+      info.pass,
+      `${info.user}@${info.host}`,
+    );
+  };
+
+  // Trust permanently: persist the key to known-hosts, then connect.
   const handleHostKeyAccept = async (info: HostKeyInfo) => {
     setHostKeyInfo(null);
     try {
       await AddKnownHost(info.host, info.port, info.keyType, info.keyBase64);
-      await doConnect(
-        info.tabId,
-        info.host,
-        info.port,
-        info.user,
-        info.pass,
-        `${info.user}@${info.host}`,
-      );
+      await resumeAfterHostKey(info);
+    } catch (err: unknown) {
+      setTabField(info.tabId, { error: String(err) });
+    }
+  };
+
+  // Connect once: trust the key for this app session only (not persisted).
+  const handleHostKeyConnectOnce = async (info: HostKeyInfo) => {
+    setHostKeyInfo(null);
+    try {
+      await TrustKeyOnce(info.host, info.port, info.keyBase64);
+      await resumeAfterHostKey(info);
     } catch (err: unknown) {
       setTabField(info.tabId, { error: String(err) });
     }
@@ -231,6 +281,55 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     setActiveTabId(freshId);
   };
 
+  // Open a new tab connected with the same parameters as an existing one.
+  const duplicateTab = (source: TabSession): void => {
+    const tempId = `temp-${Date.now()}`;
+    setTabs((prev) => [
+      ...prev,
+      {
+        id: tempId, type: source.type, profile: source.profile, title: 'Connecting…',
+        connected: false, connecting: true, fontSize: DEFAULT_FONT_SIZE,
+        host: source.host, port: source.port, user: source.user, pass: source.pass,
+      },
+    ]);
+    setActiveTabId(tempId);
+    if (source.profile) {
+      doConnect(
+        tempId, source.profile.host, source.profile.port, source.profile.username,
+        source.profile.password ?? '', `${source.profile.username}@${source.profile.host}`,
+        source.profile.auth_type ?? 'password', source.profile.key_id ?? '', source.profile.jump_host ?? '',
+      );
+    } else {
+      doConnect(
+        tempId, source.host ?? '127.0.0.1', parseInt(source.port ?? '22', 10),
+        source.user ?? 'root', source.pass ?? '', `${source.user}@${source.host}`,
+      );
+    }
+  };
+
+  const renameTab = (id: string, title: string): void => {
+    setTabField(id, { title });
+    setRenamingTabId(null);
+  };
+
+  // Right-click tab menu state.
+  const [tabMenu, setTabMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tabMenu) return undefined;
+    const close = (): void => setTabMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', close);
+    };
+  }, [tabMenu]);
+
+  const menuTab = tabMenu ? tabs.find((t) => t.id === tabMenu.tabId) : null;
+  const renamingTab = renamingTabId ? tabs.find((t) => t.id === renamingTabId) : null;
+
   const tabBarStyle: React.CSSProperties = {
     display: 'flex',
     borderBottom: '1px solid var(--border-subtle)',
@@ -258,11 +357,27 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
     maxWidth: TAB_MAX_WIDTH,
   });
 
+  const tabMenuItemStyle: React.CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--space-8)',
+    width: '100%',
+    padding: 'var(--space-8) var(--space-12)',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-secondary)',
+    fontSize: 'var(--font-size-sm)',
+    fontFamily: 'var(--font-ui)',
+    cursor: 'pointer',
+    textAlign: 'left',
+  };
+
   const railButtonStyle = (active: boolean): React.CSSProperties => ({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 36,
+    width: '100%',
     height: 36,
     background: active ? 'var(--surface-base)' : 'transparent',
     border: 'none',
@@ -280,7 +395,16 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
       {/* Tab bar */}
       <div style={tabBarStyle}>
         {tabs.map((t) => (
-          <div key={t.id} onClick={() => setActiveTabId(t.id)} style={tabStyle(activeTabId === t.id)}>
+          <div
+            key={t.id}
+            onClick={() => setActiveTabId(t.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setActiveTabId(t.id);
+              setTabMenu({ tabId: t.id, x: e.clientX, y: e.clientY });
+            }}
+            style={tabStyle(activeTabId === t.id)}
+          >
             <Monitor size={14} color={t.connected ? 'var(--status-connected)' : 'var(--accent)'} />
             <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {t.title}
@@ -334,7 +458,14 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
               position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
             }}
           >
-            {!t.connected ? (
+            {t.connecting ? (
+              <ConnectionProgress
+                title={`${t.profile?.username ?? t.user ?? ''}@${t.profile?.host ?? t.host ?? ''}`}
+                host={t.profile?.host ?? t.host ?? ''}
+                port={t.profile?.port ?? parseInt(t.port ?? '22', 10)}
+                user={t.profile?.username ?? t.user ?? ''}
+              />
+            ) : !t.connected ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <div
                   style={{
@@ -425,30 +556,60 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
               </div>
             ) : (
               <>
-                <div style={{ flex: 1, position: 'relative' }}>
+                <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
                   <TerminalTab
                     connID={t.id}
                     isActive={activeTabId === t.id}
                     fontSize={t.fontSize}
+                    fontFamily={termFontStack}
                     theme={termTheme ?? undefined}
+                    themeId={termThemeId}
                     isBroadcasting={isBroadcasting}
                     allConnectedIDs={tabs
                       .filter((other) => other.connected && other.id !== t.id)
                       .map((other) => other.id)}
                     onFontSizeChange={(delta) => handleFontSizeChange(t.id, delta)}
+                    onFontChange={handleFontChange}
+                    onThemeSelect={handleThemeSelect}
                     onBroadcastToggle={handleBroadcastToggle}
                     onThemeImport={handleThemeImport}
                     onThemeError={handleThemeError}
                     onDisconnect={() => handleDisconnect(t.id, { stopPropagation: () => {} } as React.MouseEvent)}
                   />
                 </div>
-                {isTunnelsOpen && <TunnelsPanel connID={t.id} />}
-                {isSftpOpen && <SftpBrowser connID={t.id} />}
+                {/* Overlay drawer — docked left of the rail, floating over the
+                    terminal so opening/closing it never resizes the PTY. */}
+                {activeSidePanel !== null && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      // SFTP can expand to fill the whole view; otherwise the
+                      // drawer is docked to the left of the rail.
+                      left: activeSidePanel === 'sftp' && isSftpFullscreen ? 0 : undefined,
+                      right: SIDE_RAIL_WIDTH,
+                      zIndex: 5,
+                      display: 'flex',
+                      boxShadow: 'var(--shadow-2)',
+                    }}
+                  >
+                    {activeSidePanel === 'tunnels' && <TunnelsPanel connID={t.id} />}
+                    {activeSidePanel === 'sftp' && (
+                      <SftpBrowser
+                        connID={t.id}
+                        isFullscreen={isSftpFullscreen}
+                        onToggleFullscreen={() => setIsSftpFullscreen((f) => !f)}
+                      />
+                    )}
+                  </div>
+                )}
                 <div
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
                     flex: 'none',
+                    width: SIDE_RAIL_WIDTH,
                     borderLeft: '1px solid var(--border-subtle)',
                     backgroundColor: 'var(--surface-card)',
                     paddingTop: 'var(--space-4)',
@@ -456,19 +617,19 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
                   }}
                 >
                   <button
-                    style={railButtonStyle(isTunnelsOpen)}
-                    onClick={() => setIsTunnelsOpen((o) => !o)}
+                    style={railButtonStyle(activeSidePanel === 'tunnels')}
+                    onClick={() => toggleSidePanel('tunnels')}
                     aria-label="Toggle tunnels panel"
-                    aria-pressed={isTunnelsOpen}
+                    aria-pressed={activeSidePanel === 'tunnels'}
                     title="Tunnels"
                   >
                     <GitBranch size={16} />
                   </button>
                   <button
-                    style={railButtonStyle(isSftpOpen)}
-                    onClick={() => setIsSftpOpen((o) => !o)}
+                    style={railButtonStyle(activeSidePanel === 'sftp')}
+                    onClick={() => toggleSidePanel('sftp')}
                     aria-label="Toggle file browser panel"
-                    aria-pressed={isSftpOpen}
+                    aria-pressed={activeSidePanel === 'sftp'}
                     title="Files (SFTP)"
                   >
                     <FolderTree size={16} />
@@ -484,9 +645,64 @@ export default function Tabs({ pendingProfile, profileTrigger }: TabsProps): JSX
         <HostKeyPrompt
           info={hostKeyInfo}
           onAccept={handleHostKeyAccept}
+          onConnectOnce={handleHostKeyConnectOnce}
           onReject={() => setHostKeyInfo(null)}
         />
       )}
+
+      {tabMenu && menuTab && (
+        <div
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: tabMenu.y,
+            left: tabMenu.x,
+            zIndex: 50,
+            minWidth: 180,
+            padding: 'var(--space-4)',
+            backgroundColor: 'var(--surface-panel)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-md)',
+            boxShadow: 'var(--shadow-2)',
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            role="menuitem"
+            style={tabMenuItemStyle}
+            onClick={() => { duplicateTab(menuTab); setTabMenu(null); }}
+          >
+            <Copy size={14} /> Duplicate
+          </button>
+          <button
+            role="menuitem"
+            style={tabMenuItemStyle}
+            onClick={() => { setRenamingTabId(menuTab.id); setTabMenu(null); }}
+          >
+            <Pencil size={14} /> Rename
+          </button>
+          <button
+            role="menuitem"
+            style={{ ...tabMenuItemStyle, color: 'var(--danger)' }}
+            onClick={() => {
+              handleDisconnect(menuTab.id, { stopPropagation: () => {} } as React.MouseEvent);
+              setTabMenu(null);
+            }}
+          >
+            <X size={14} /> Close
+          </button>
+        </div>
+      )}
+
+      <PromptModal
+        isOpen={renamingTab !== null}
+        title="Rename tab"
+        label="Tab name"
+        defaultValue={renamingTab?.title ?? ''}
+        confirmLabel="Rename"
+        onSubmit={(title) => renamingTabId && renameTab(renamingTabId, title)}
+        onCancel={() => setRenamingTabId(null)}
+      />
     </div>
   );
 }

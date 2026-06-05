@@ -1,10 +1,10 @@
 .panel {
   display: flex;
   flex-direction: column;
+  flex: none;
+  width: 260px;
   background-color: var(--surface-panel);
   border-left: 1px solid var(--border-subtle);
-  min-width: 240px;
-  max-width: 300px;
   font-size: var(--font-size-sm);
 }
 

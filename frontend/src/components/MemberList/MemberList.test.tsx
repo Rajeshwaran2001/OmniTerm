@@ -68,6 +68,10 @@ describe('MemberList', () => {
     await waitFor(() => expect(screen.getByText('acct-member-2')).toBeTruthy());
     // owner can manage the member row (rank owner > member).
     fireEvent.click(screen.getAllByText('Remove')[0]);
+    // Confirm in the dialog (its confirm button is the last "Remove").
+    await waitFor(() => expect(screen.getByText(/from this team/i)).toBeTruthy());
+    const removeButtons = screen.getAllByRole('button', { name: /^remove$/i });
+    fireEvent.click(removeButtons[removeButtons.length - 1]);
     await waitFor(() =>
       expect(mockRemove).toHaveBeenCalledWith('team-1', 'acct-member-2'),
     );

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Folder, File, ArrowUp, RefreshCw, Upload, Download, Trash2, FolderPlus, Pencil } from 'lucide-react';
+import { Folder, File, ArrowUp, RefreshCw, Upload, Download, Trash2, FolderPlus, Pencil, Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
 import { PromptModal } from '../ui/PromptModal';
@@ -18,9 +18,11 @@ import styles from './SftpBrowser.module.css';
 
 interface SftpBrowserProps {
   connID: string;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
-export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
+export default function SftpBrowser({ connID, isFullscreen = false, onToggleFullscreen }: SftpBrowserProps): JSX.Element {
   const [path, setPath] = useState('.');
   const [files, setFiles] = useState<main.FileInfo[]>([]);
   const [loading, setLoading] = useState(false);
@@ -124,7 +126,7 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
   const canDownload = !!selected && !selectedFile?.IsDir;
 
   return (
-    <div className={styles.panel}>
+    <div className={`${styles.panel} ${isFullscreen ? styles.fullscreen : ''}`}>
       {/* Toolbar */}
       <div className={styles.toolbar}>
         <Button variant="ghost" size="sm" iconOnly aria-label="Up" onClick={goUp} disabled={loading || path === '.'}>
@@ -150,6 +152,17 @@ export default function SftpBrowser({ connID }: SftpBrowserProps): JSX.Element {
           style={{ color: selected ? 'var(--danger)' : undefined }}>
           <Trash2 size={14} />
         </Button>
+        {onToggleFullscreen && (
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            onClick={onToggleFullscreen}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </Button>
+        )}
       </div>
 
       {/* File list */}

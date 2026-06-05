@@ -6,6 +6,10 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof TerminalTo
   const props = {
     fontSize: 14,
     onFontSizeChange: vi.fn(),
+    fontStack: "'JetBrains Mono', monospace",
+    onFontChange: vi.fn(),
+    themeId: 'omniterm-dark',
+    onThemeSelect: vi.fn(),
     isBroadcasting: false,
     onBroadcastToggle: vi.fn(),
     onThemeImport: vi.fn(),

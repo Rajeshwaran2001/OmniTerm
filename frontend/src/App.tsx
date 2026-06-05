@@ -33,6 +33,7 @@ export default function App(): JSX.Element {
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [activeView, setActiveView] = useState<ActiveView>('TERMINAL');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<main.SessionProfile | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [pendingProfile, setPendingProfile] = useState<main.SessionProfile | null>(null);
@@ -61,6 +62,20 @@ export default function App(): JSX.Element {
     () => setTheme((t) => (t === 'light' ? 'dark' : 'light')),
     [],
   );
+
+  // Suppress the webview's native context menu (Back / Reload / Inspect…) in
+  // production builds — it has no place in a desktop app. Text fields keep their
+  // menu so copy/paste still works, and dev builds keep it for Inspect Element.
+  useEffect(() => {
+    if (!import.meta.env.PROD) return undefined;
+    const handleContextMenu = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+    };
+    document.addEventListener('contextmenu', handleContextMenu);
+    return () => document.removeEventListener('contextmenu', handleContextMenu);
+  }, []);
 
   // Global ⌘K / Ctrl+K opens the palette (only while unlocked).
   useEffect(() => {
@@ -166,6 +181,7 @@ export default function App(): JSX.Element {
         <SessionSidebar
           refreshTrigger={refreshTrigger}
           onNewProfile={() => setShowAddModal(true)}
+          onEditProfile={(p) => setEditingProfile(p)}
           onSelectProfile={(p) => {
             setActiveView('TERMINAL');
             setPendingProfile(p);
@@ -231,6 +247,14 @@ export default function App(): JSX.Element {
         {showAddModal && (
           <ProfileEditor
             onClose={() => setShowAddModal(false)}
+            onSaved={() => setRefreshTrigger((t) => t + 1)}
+          />
+        )}
+
+        {editingProfile && (
+          <ProfileEditor
+            profile={editingProfile}
+            onClose={() => setEditingProfile(null)}
             onSaved={() => setRefreshTrigger((t) => t + 1)}
           />
         )}

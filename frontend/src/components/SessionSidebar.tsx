@@ -1,16 +1,20 @@
 import { useState, useEffect } from 'react';
-import { LoadProfiles } from '../../wailsjs/go/main/Database';
+import { LoadProfiles, DeleteProfile } from '../../wailsjs/go/main/Database';
 import { main } from '../../wailsjs/go/models';
-import { FolderClosed, TerminalSquare, Monitor, Tv2, Plus, RefreshCw } from 'lucide-react';
+import { FolderClosed, TerminalSquare, Monitor, Tv2, Plus, RefreshCw, Pencil, Trash2 } from 'lucide-react';
+import { ConfirmModal } from '../ui/ConfirmModal';
 
 interface SessionSidebarProps {
   onSelectProfile: (profile: main.SessionProfile) => void;
+  onEditProfile: (profile: main.SessionProfile) => void;
   onNewProfile: () => void;
   refreshTrigger: number;
 }
 
-export default function SessionSidebar({ onSelectProfile, onNewProfile, refreshTrigger }: SessionSidebarProps): JSX.Element {
+export default function SessionSidebar({ onSelectProfile, onEditProfile, onNewProfile, refreshTrigger }: SessionSidebarProps): JSX.Element {
   const [profiles, setProfiles] = useState<main.SessionProfile[]>([]);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<main.SessionProfile | null>(null);
 
   const reload = () => {
     LoadProfiles()
@@ -21,6 +25,24 @@ export default function SessionSidebar({ onSelectProfile, onNewProfile, refreshT
   useEffect(() => {
     reload();
   }, [refreshTrigger]);
+
+  const handleDelete = () => {
+    if (!pendingDelete) return;
+    const id = pendingDelete.id;
+    setPendingDelete(null);
+    DeleteProfile(id)
+      .then(reload)
+      .catch(console.error);
+  };
+
+  const iconBtnStyle: React.CSSProperties = {
+    background: 'transparent',
+    border: 'none',
+    color: 'var(--text-muted)',
+    cursor: 'pointer',
+    display: 'flex',
+    padding: 0,
+  };
 
   const tree: Record<string, main.SessionProfile[]> = { Root: [] };
   profiles.forEach((p) => {
@@ -102,10 +124,11 @@ export default function SessionSidebar({ onSelectProfile, onNewProfile, refreshT
                   cursor: 'pointer',
                   padding: 'var(--space-4) var(--space-8)',
                   borderRadius: 'var(--radius-sm)',
+                  background: hoveredId === p.id ? 'var(--surface-card)' : 'transparent',
                   transition: 'background-color var(--duration-fast) var(--easing-standard)',
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface-card)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                onMouseEnter={() => setHoveredId(p.id)}
+                onMouseLeave={() => setHoveredId((cur) => (cur === p.id ? null : cur))}
               >
                 {p.type === 'SSH' ? (
                   <TerminalSquare size={14} color="var(--accent)" />
@@ -114,12 +137,44 @@ export default function SessionSidebar({ onSelectProfile, onNewProfile, refreshT
                 ) : (
                   <Monitor size={14} color="var(--status-connected)" />
                 )}
-                <span>{p.name}</span>
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {p.name}
+                </span>
+                {hoveredId === p.id && (
+                  <span style={{ display: 'flex', gap: 'var(--space-8)' }}>
+                    <button
+                      style={iconBtnStyle}
+                      title={`Edit ${p.name}`}
+                      aria-label={`Edit ${p.name}`}
+                      onClick={(e) => { e.stopPropagation(); onEditProfile(p); }}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      style={{ ...iconBtnStyle, color: 'var(--danger)' }}
+                      title={`Delete ${p.name}`}
+                      aria-label={`Delete ${p.name}`}
+                      onClick={(e) => { e.stopPropagation(); setPendingDelete(p); }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </span>
+                )}
               </div>
             ))}
           </div>
         </div>
       ))}
+
+      <ConfirmModal
+        isOpen={pendingDelete !== null}
+        title="Delete connection"
+        message={`Delete "${pendingDelete?.name}"? This cannot be undone.`}
+        confirmLabel="Delete"
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

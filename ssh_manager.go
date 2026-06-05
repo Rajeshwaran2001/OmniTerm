@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -57,14 +58,19 @@ type SshManager struct {
 	db         *Database // for key lookup during auth
 	sessions   map[string]*SshSessionBundle
 	thresholds map[string]*alertThresholds
-	mu         sync.Mutex
+	// trustedKeys holds host keys the user accepted "just this once" — keyed by
+	// "host:port" → SHA256 fingerprint. In-memory only (cleared on restart) and
+	// never persisted, so it grants a one-time trust without writing known-hosts.
+	trustedKeys map[string]map[string]bool
+	mu          sync.Mutex
 }
 
 func NewSshManager(db *Database) *SshManager {
 	return &SshManager{
-		db:         db,
-		sessions:   make(map[string]*SshSessionBundle),
-		thresholds: make(map[string]*alertThresholds),
+		db:          db,
+		sessions:    make(map[string]*SshSessionBundle),
+		thresholds:  make(map[string]*alertThresholds),
+		trustedKeys: make(map[string]map[string]bool),
 	}
 }
 
@@ -81,7 +87,7 @@ func knownHostsPath() string {
 	return filepath.Join(home, ".omniterm_known_hosts")
 }
 
-func buildHostKeyCallback(khPath string) (ssh.HostKeyCallback, error) {
+func (s *SshManager) buildHostKeyCallback(khPath string) (ssh.HostKeyCallback, error) {
 	f, err := os.OpenFile(khPath, os.O_CREATE|os.O_RDONLY, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open known-hosts file: %w", err)
@@ -100,11 +106,18 @@ func buildHostKeyCallback(khPath string) (ssh.HostKeyCallback, error) {
 			var kerr *knownhosts.KeyError
 			if errors.As(err, &kerr) {
 				if len(kerr.Want) > 0 {
+					// A stored key exists but differs: a session-trust override is
+					// never honoured here — a mismatch is always a hard refusal.
 					return fmt.Errorf("HOST_KEY_MISMATCH: stored key for %s is %s but server sent %s — connection refused",
 						hostname,
 						ssh.FingerprintSHA256(kerr.Want[0].Key),
 						ssh.FingerprintSHA256(key),
 					)
+				}
+				// Unknown host: allow if the user trusted this exact key this
+				// session, otherwise surface the prompt details to the UI.
+				if s.isSessionTrusted(hostname, key) {
+					return nil
 				}
 				return fmt.Errorf("%s%s|%s|%s|%s",
 					unknownHostErrPrefix,
@@ -117,6 +130,38 @@ func buildHostKeyCallback(khPath string) (ssh.HostKeyCallback, error) {
 			return err
 		}
 	}, nil
+}
+
+// isSessionTrusted reports whether the user accepted this exact key for this
+// host earlier in the current app session (without persisting it).
+func (s *SshManager) isSessionTrusted(hostname string, key ssh.PublicKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fps, ok := s.trustedKeys[hostname]
+	return ok && fps[ssh.FingerprintSHA256(key)]
+}
+
+// TrustKeyOnce records a host key as trusted for the current app session only —
+// the caller can then reconnect without it being written to known-hosts. The
+// host/port must match those used to connect so the in-memory key aligns with
+// the SSH host-key callback's hostname.
+func (s *SshManager) TrustKeyOnce(host string, port int, keyBase64 string) error {
+	keyBytes, err := base64.StdEncoding.DecodeString(keyBase64)
+	if err != nil {
+		return fmt.Errorf("invalid key encoding: %w", err)
+	}
+	key, err := ssh.ParsePublicKey(keyBytes)
+	if err != nil {
+		return fmt.Errorf("invalid public key: %w", err)
+	}
+	hostname := fmt.Sprintf("%s:%d", strings.TrimSpace(host), port)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.trustedKeys[hostname] == nil {
+		s.trustedKeys[hostname] = make(map[string]bool)
+	}
+	s.trustedKeys[hostname][ssh.FingerprintSHA256(key)] = true
+	return nil
 }
 
 // AddKnownHost appends a host key to ~/.omniterm_known_hosts.
@@ -199,7 +244,7 @@ func (s *SshManager) Connect(host string, port int, username string, password st
 //
 // jumpHost is "host:port" (or "host" for port 22) to ProxyJump through. Empty = direct.
 func (s *SshManager) ConnectWithAuth(host string, port int, username string, authType string, credential string, jumpHost string) (string, error) {
-	hostKeyCallback, err := buildHostKeyCallback(knownHostsPath())
+	hostKeyCallback, err := s.buildHostKeyCallback(knownHostsPath())
 	if err != nil {
 		return "", fmt.Errorf("host-key setup failed: %w", err)
 	}
@@ -251,7 +296,7 @@ func (s *SshManager) dialDirect(addr string, config *ssh.ClientConfig) (*ssh.Cli
 }
 
 func (s *SshManager) dialViaJump(jumpAddr, username string, authMethods []ssh.AuthMethod, targetAddr string, targetConfig *ssh.ClientConfig) (jumpClient, targetClient *ssh.Client, err error) {
-	jumpHostKeyCallback, err := buildHostKeyCallback(knownHostsPath())
+	jumpHostKeyCallback, err := s.buildHostKeyCallback(knownHostsPath())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -294,9 +339,11 @@ func (s *SshManager) openSession(client *ssh.Client, jumpClient *ssh.Client, hos
 	}
 
 	modes := ssh.TerminalModes{
-		ssh.ECHO:          1,
-		ssh.TTY_OP_ISPEED: 14400,
-		ssh.TTY_OP_OSPEED: 14400,
+		ssh.ECHO: 1,
+		// Report a high line speed so servers/line disciplines that pace output
+		// to the reported baud rate don't throttle the terminal.
+		ssh.TTY_OP_ISPEED: 115200,
+		ssh.TTY_OP_OSPEED: 115200,
 	}
 	if err := session.RequestPty("xterm-256color", 24, 80, modes); err != nil {
 		session.Close()
@@ -475,13 +522,22 @@ func (s *SshManager) ListDirectory(connID string, path string) ([]FileInfo, erro
 }
 
 // UploadFileDialog opens a file-picker dialog, then streams the chosen file to
-// the SFTP server. Progress events are emitted as "sftp:transfer:progress".
-func (s *SshManager) UploadFileDialog(connID string, remotePath string) error {
+// the SFTP server. remoteDir is the destination directory; the uploaded file
+// keeps the local base name. Progress events are emitted as
+// "sftp:transfer:progress".
+func (s *SshManager) UploadFileDialog(connID string, remoteDir string) error {
 	localPath, err := runtime.OpenFileDialog(s.ctx, runtime.OpenDialogOptions{
 		Title: "Select file to upload",
 	})
 	if err != nil || localPath == "" {
 		return nil // cancelled
+	}
+	// remoteDir is a directory (e.g. "."); the SFTP destination must be a full
+	// file path. Creating a file at a directory path returns SSH_FX_FAILURE.
+	name := filepath.Base(localPath)
+	remotePath := name
+	if remoteDir != "" && remoteDir != "." {
+		remotePath = path.Join(remoteDir, name)
 	}
 	return s.uploadFile(connID, localPath, remotePath)
 }

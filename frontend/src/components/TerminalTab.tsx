@@ -15,10 +15,14 @@ interface TerminalTabProps {
   connID: string;
   isActive: boolean;
   fontSize: number;
+  fontFamily: string;
   theme?: ITheme;
+  themeId: string;
   isBroadcasting: boolean;
   allConnectedIDs: string[];
   onFontSizeChange: (delta: -1 | 1) => void;
+  onFontChange: (stack: string) => void;
+  onThemeSelect: (id: string) => void;
   onBroadcastToggle: () => void;
   onThemeImport: (theme: ITheme) => void;
   onThemeError: (msg: string) => void;
@@ -29,10 +33,14 @@ export default function TerminalTab({
   connID,
   isActive,
   fontSize,
+  fontFamily,
   theme,
+  themeId,
   isBroadcasting,
   allConnectedIDs,
   onFontSizeChange,
+  onFontChange,
+  onThemeSelect,
   onBroadcastToggle,
   onThemeImport,
   onThemeError,
@@ -41,6 +49,7 @@ export default function TerminalTab({
   const terminalRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+  const webglAddonRef = useRef<WebglAddon | null>(null);
 
   // Refs let the stable onData handler read the latest broadcast state without
   // re-subscribing (the setup effect depends on connID only).
@@ -53,16 +62,20 @@ export default function TerminalTab({
     if (!terminalRef.current) return;
 
     const rootStyle = getComputedStyle(document.documentElement);
-    const monoFont = rootStyle.getPropertyValue('--font-mono').trim();
     const foreground = rootStyle.getPropertyValue('--text-primary').trim();
     const cursor = rootStyle.getPropertyValue('--accent').trim();
+    // A solid background keeps the WebGL renderer on its fast path; xterm's
+    // WebGL addon does not support transparency and falls back to slow repaints
+    // when the background is "transparent". The surface colour matches the
+    // container behind it, so the result is visually identical.
+    const background = rootStyle.getPropertyValue('--surface-terminal').trim() || '#000000';
 
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: monoFont || 'monospace',
+      fontFamily: fontFamily || 'monospace',
       fontSize,
       theme: theme ?? {
-        background: 'transparent',
+        background,
         foreground,
         cursor,
       },
@@ -76,8 +89,9 @@ export default function TerminalTab({
     // Try WebGL, fallback to Canvas/DOM if it fails
     try {
       const webgl = new WebglAddon();
-      webgl.onContextLoss(e => webgl.dispose());
+      webgl.onContextLoss(() => webgl.dispose());
       term.loadAddon(webgl);
+      webglAddonRef.current = webgl;
     } catch (e) {
       console.warn("WebGL addon failed to load. Falling back to default renderer.", e);
     }
@@ -121,6 +135,7 @@ export default function TerminalTab({
       outputListener(); // Unsub in wails v2
       disconnectListener(); // Unsub in wails v2
       resizeObserver.disconnect();
+      webglAddonRef.current = null;
       term.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,24 +159,53 @@ export default function TerminalTab({
     }
   }, [fontSize]);
 
-  // Apply live theme changes.
+  // Apply live theme changes. Setting options.theme alone leaves already-drawn
+  // cells and the WebGL glyph atlas stale, so clear the atlas and force a full
+  // repaint — otherwise existing text/background keeps the old colours.
   useEffect(() => {
-    if (xtermRef.current && theme) {
-      xtermRef.current.options.theme = theme;
-    }
+    const term = xtermRef.current;
+    if (!term || !theme) return;
+    term.options.theme = theme;
+    webglAddonRef.current?.clearTextureAtlas();
+    term.refresh(0, term.rows - 1);
   }, [theme]);
+
+  // Apply live font-family changes and refit (glyph width may change). The atlas
+  // is keyed by glyph, so clear it to drop stale glyphs in the old font.
+  useEffect(() => {
+    const term = xtermRef.current;
+    if (!term) return;
+    term.options.fontFamily = fontFamily || 'monospace';
+    webglAddonRef.current?.clearTextureAtlas();
+    fitAddonRef.current?.fit();
+    term.refresh(0, term.rows - 1);
+  }, [fontFamily]);
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--surface-terminal)' }}>
       <TerminalToolbar
         fontSize={fontSize}
         onFontSizeChange={onFontSizeChange}
+        fontStack={fontFamily}
+        onFontChange={onFontChange}
+        themeId={themeId}
+        onThemeSelect={onThemeSelect}
         isBroadcasting={isBroadcasting}
         onBroadcastToggle={onBroadcastToggle}
         onThemeImport={onThemeImport}
         onThemeError={onThemeError}
       />
-      <div style={{ flex: 1, padding: 'var(--space-8)', overflow: 'hidden' }} ref={terminalRef} />
+      <div
+        style={{
+          flex: 1,
+          padding: 'var(--space-8)',
+          overflow: 'hidden',
+          // Match the padding gutter to the terminal background so the whole
+          // pane changes colour with the theme (not just the text cells).
+          backgroundColor: theme?.background ?? 'var(--surface-terminal)',
+        }}
+        ref={terminalRef}
+      />
       <SystemMonitorBar connID={connID} />
     </div>
   );

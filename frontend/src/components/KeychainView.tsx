@@ -5,6 +5,7 @@ import { Input } from '../ui/Input';
 import { PasswordInput } from '../ui/PasswordInput';
 import { Select } from '../ui/Select';
 import { Button } from '../ui/Button';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { useToast } from '../ui/Toast';
 import { ListKeys, GenerateKey, ImportKey, DeleteKey, GetPublicKey } from '../../wailsjs/go/main/Database';
 import { main } from '../../wailsjs/go/models';
@@ -15,6 +16,7 @@ export default function KeychainView(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [showGenerate, setShowGenerate] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const { addToast } = useToast();
 
   const reload = () => {
@@ -27,8 +29,10 @@ export default function KeychainView(): JSX.Element {
 
   useEffect(() => { reload(); }, []);
 
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Delete key "${name}"? This cannot be undone.`)) return;
+  const handleDelete = async () => {
+    if (!pendingDelete) return;
+    const { id, name } = pendingDelete;
+    setPendingDelete(null);
     try {
       await DeleteKey(id);
       addToast(`Key "${name}" deleted.`, 'info');
@@ -101,7 +105,7 @@ export default function KeychainView(): JSX.Element {
                   size="sm"
                   iconOnly
                   aria-label="Delete key"
-                  onClick={() => handleDelete(k.id, k.name)}
+                  onClick={() => setPendingDelete({ id: k.id, name: k.name })}
                   style={{ color: 'var(--danger)' }}
                 >
                   <Trash2 size={14} />
@@ -124,6 +128,15 @@ export default function KeychainView(): JSX.Element {
           onDone={() => { setShowImport(false); reload(); }}
         />
       )}
+      <ConfirmModal
+        isOpen={pendingDelete !== null}
+        title="Delete key"
+        message={`Delete key "${pendingDelete?.name}"? This cannot be undone.`}
+        confirmLabel="Delete"
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, Clock } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -19,11 +19,14 @@ export interface HostKeyInfo {
 
 interface HostKeyPromptProps {
   info: HostKeyInfo;
+  /** Trust permanently (write to known-hosts) and connect. */
   onAccept: (info: HostKeyInfo) => void;
+  /** Connect this once without saving the key (trusted for this session only). */
+  onConnectOnce: (info: HostKeyInfo) => void;
   onReject: () => void;
 }
 
-export function HostKeyPrompt({ info, onAccept, onReject }: HostKeyPromptProps): JSX.Element {
+export function HostKeyPrompt({ info, onAccept, onConnectOnce, onReject }: HostKeyPromptProps): JSX.Element {
   return (
     <Modal
       isOpen
@@ -35,6 +38,14 @@ export function HostKeyPrompt({ info, onAccept, onReject }: HostKeyPromptProps):
         <>
           <Button variant="secondary" onClick={onReject}>
             Cancel
+          </Button>
+          <Button
+            variant="ghost"
+            leftIcon={<Clock size={16} />}
+            onClick={() => onConnectOnce(info)}
+            title="Connect now without saving the key (this session only)"
+          >
+            Continue
           </Button>
           <Button
             variant="primary"

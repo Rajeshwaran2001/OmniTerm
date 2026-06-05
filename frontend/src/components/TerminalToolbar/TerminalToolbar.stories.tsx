@@ -27,6 +27,10 @@ function Interactive({ startBroadcasting }: { startBroadcasting: boolean }): JSX
     <TerminalToolbar
       fontSize={fontSize}
       onFontSizeChange={handleFontSizeChange}
+      fontStack="'JetBrains Mono', monospace"
+      onFontChange={(stack: string) => console.log('font changed', stack)}
+      themeId="omniterm-dark"
+      onThemeSelect={(id: string) => console.log('theme selected', id)}
       isBroadcasting={isBroadcasting}
       onBroadcastToggle={() => setIsBroadcasting((prev) => !prev)}
       onThemeImport={(theme: ITheme) => console.log('theme imported', theme)}

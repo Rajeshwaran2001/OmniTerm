@@ -14,6 +14,12 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
+// newSSHManagerForTest returns a manager with an initialised session-trust map
+// so its host-key callback can be exercised without a full Wails setup.
+func newSSHManagerForTest() *SshManager {
+	return &SshManager{trustedKeys: make(map[string]map[string]bool)}
+}
+
 // newTestSSHKey generates a throw-away Ed25519 SSH public key.
 func newTestSSHKey(t *testing.T) ssh.PublicKey {
 	t.Helper()
@@ -52,7 +58,7 @@ func TestBuildHostKeyCallback_UnknownHost_ReturnsUnknownError(t *testing.T) {
 		t.Fatalf("create known_hosts: %v", err)
 	}
 
-	cb, err := buildHostKeyCallback(khPath)
+	cb, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback: %v", err)
 	}
@@ -77,7 +83,7 @@ func TestBuildHostKeyCallback_KnownHost_Accepted(t *testing.T) {
 	// knownhosts.Line([]string{"testhost"}, key) writes "testhost <key>" (port 22 stripped).
 	writeKnownHostsLine(t, khPath, "testhost", key)
 
-	cb, err := buildHostKeyCallback(khPath)
+	cb, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback: %v", err)
 	}
@@ -98,7 +104,7 @@ func TestBuildHostKeyCallback_Mismatch_ReturnsError(t *testing.T) {
 
 	writeKnownHostsLine(t, khPath, "mismatchhost", keyA)
 
-	cb, err := buildHostKeyCallback(khPath)
+	cb, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback: %v", err)
 	}
@@ -121,7 +127,7 @@ func TestBuildHostKeyCallback_PersistedKey_SurvivesReload(t *testing.T) {
 
 	writeKnownHostsLine(t, khPath, "persisthost", keyA)
 
-	cb1, err := buildHostKeyCallback(khPath)
+	cb1, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback (first load): %v", err)
 	}
@@ -130,7 +136,7 @@ func TestBuildHostKeyCallback_PersistedKey_SurvivesReload(t *testing.T) {
 	}
 
 	// Rebuild from the same file path (simulate restart).
-	cb2, err := buildHostKeyCallback(khPath)
+	cb2, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback (second load): %v", err)
 	}
@@ -154,7 +160,7 @@ func TestBuildHostKeyCallback_EmptyFile_DoesNotPanic(t *testing.T) {
 		}
 	}()
 
-	cb, err := buildHostKeyCallback(khPath)
+	cb, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback: %v", err)
 	}
@@ -178,7 +184,7 @@ func TestBuildHostKeyCallback_NonStandardPort_Accepted(t *testing.T) {
 	// knownhosts.Line expects the bracketed form for non-22 ports.
 	writeKnownHostsLine(t, khPath, "[porthost]:2222", key)
 
-	cb, err := buildHostKeyCallback(khPath)
+	cb, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 	if err != nil {
 		t.Fatalf("buildHostKeyCallback: %v", err)
 	}
@@ -219,7 +225,7 @@ func TestAddKnownHostToFile(t *testing.T) {
 			}
 
 			// Verify the file was written and the callback now accepts the key.
-			cb, err := buildHostKeyCallback(khPath)
+			cb, err := newSSHManagerForTest().buildHostKeyCallback(khPath)
 			if err != nil {
 				t.Fatalf("buildHostKeyCallback: %v", err)
 			}

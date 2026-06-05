@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ITheme } from '@xterm/xterm';
 import { Radio, Palette, Minus, Plus } from 'lucide-react';
-import { loadThemeFromFile } from '../../lib/termThemes';
+import { TerminalAppearance } from '../TerminalAppearance';
 import styles from './TerminalToolbar.module.css';
 
 const ERROR_CLEAR_MS = 3000;
@@ -9,6 +9,10 @@ const ERROR_CLEAR_MS = 3000;
 export interface TerminalToolbarProps {
   fontSize: number;
   onFontSizeChange: (delta: -1 | 1) => void;
+  fontStack: string;
+  onFontChange: (stack: string) => void;
+  themeId: string;
+  onThemeSelect: (id: string) => void;
   isBroadcasting: boolean;
   onBroadcastToggle: () => void;
   onThemeImport: (theme: ITheme) => void;
@@ -18,13 +22,17 @@ export interface TerminalToolbarProps {
 export function TerminalToolbar({
   fontSize,
   onFontSizeChange,
+  fontStack,
+  onFontChange,
+  themeId,
+  onThemeSelect,
   isBroadcasting,
   onBroadcastToggle,
   onThemeImport,
   onThemeError,
 }: TerminalToolbarProps): JSX.Element {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string>('');
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (!error) return;
@@ -32,23 +40,9 @@ export function TerminalToolbar({
     return () => window.clearTimeout(id);
   }, [error]);
 
-  const handleImportClick = (): void => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      const theme = await loadThemeFromFile(file);
-      setError('');
-      onThemeImport(theme);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to import theme.';
-      setError(msg);
-      onThemeError(msg);
-    }
+  const handleThemeError = (msg: string): void => {
+    setError(msg);
+    onThemeError(msg);
   };
 
   return (
@@ -89,25 +83,29 @@ export function TerminalToolbar({
 
       <span className={styles.divider} aria-hidden="true" />
 
-      <button type="button" className={styles.toggle} onClick={handleImportClick}>
+      <button type="button" className={styles.toggle} onClick={() => setIsAppearanceOpen(true)}>
         <Palette size={14} aria-hidden="true" />
-        Import Theme
+        Appearance
       </button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".itermcolors,.json"
-        className={styles.hiddenInput}
-        onChange={handleFileChange}
-        aria-hidden="true"
-        tabIndex={-1}
-      />
 
       {error && (
         <span className={styles.error} role="alert">
           {error}
         </span>
       )}
+
+      <TerminalAppearance
+        isOpen={isAppearanceOpen}
+        onClose={() => setIsAppearanceOpen(false)}
+        fontStack={fontStack}
+        onFontChange={onFontChange}
+        fontSize={fontSize}
+        onFontSizeChange={onFontSizeChange}
+        themeId={themeId}
+        onThemeSelect={onThemeSelect}
+        onThemeImport={onThemeImport}
+        onThemeError={handleThemeError}
+      />
     </div>
   );
 }

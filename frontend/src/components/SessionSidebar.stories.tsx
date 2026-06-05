@@ -19,6 +19,7 @@ const meta: Meta<typeof SessionSidebar> = {
   parameters: { layout: 'fullscreen' },
   args: {
     onSelectProfile: () => {},
+    onEditProfile: () => {},
     onNewProfile: () => {},
     refreshTrigger: 0,
   },
